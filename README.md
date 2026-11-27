@@ -4,7 +4,7 @@ Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une voitur
 
 - **Bureau** : niveau de test construit à la main.
 - **Marseille, rue d'Italie** : le quartier reconstruit depuis les données ouvertes de l'IGN (LiDAR HD à 50 cm, photo aérienne à 20 cm, BD TOPO), à l'échelle 1:4.
-- **Niveaux scannés** : scans au téléphone (Gaussian splats, format SPZ) rangés dans `levels/` et listés dans `levels/index.json`.
+- **Le Carton** : le bureau scanné au téléphone (cuisine, couloir, début de l'open space), en Gaussian splats au format SPZ, rangé dans `levels/` et listé dans `levels/index.json`.
 
 Tout tient dans `index.html` ; three.js et le moteur de splats Spark sont chargés depuis jsDelivr. Pour ajouter un niveau, déposer un fichier `.spz` dans `levels/` et l'ajouter à `levels/index.json`.
 
