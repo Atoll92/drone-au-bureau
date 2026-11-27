@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Drone au bureau</title>
+<meta name="description" content="Pilotez un drone, un mini avion ou une voiture radiocommandée dans des lieux réels scannés au téléphone, et dans un quartier de Marseille reconstruit depuis les données de l'IGN.">
+<meta name="theme-color" content="#0b0e12">
+<meta property="og:title" content="Drone au bureau">
+<meta property="og:description" content="Jeu d'arcade dans le navigateur : drone, avion et voiture RC dans des lieux réels scannés.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230b0e12'/%3E%3Cg fill='none' stroke='%23ff7a1a' stroke-width='4'%3E%3Cellipse cx='16' cy='25' rx='11' ry='4'/%3E%3Cellipse cx='48' cy='25' rx='11' ry='4'/%3E%3Cpath d='M16 29v7h32v-7M27 36l4 9h2l4-9'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Big+Shoulders+Display:wght@800;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
 <style>
@@ -186,6 +192,10 @@ label.btn{position:relative;cursor:pointer}
 .level select{min-width:0;width:100%;background:transparent;color:inherit;border:0;font:inherit;font-size:16px;padding:6px 2px;cursor:pointer}
 .level select:focus-visible{outline:2px solid var(--gate);outline-offset:2px}
 .level select option,.level select optgroup{color:#111;background:#fff}
+
+.credits{font-size:12px;color:var(--muted);margin:0}
+#nogl{position:fixed;inset:0;display:grid;place-items:center;padding:8vw;text-align:center;font-size:18px;line-height:1.5;background:#0b0e12;color:#f1eee7;z-index:50}
+#nogl[hidden]{display:none}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -193,6 +203,7 @@ label.btn{position:relative;cursor:pointer}
 </head>
 <body>
 <canvas id="view" aria-label="Vue 3D du bureau"></canvas>
+<p id="nogl" hidden>Ce jeu a besoin de WebGL 2, que ce navigateur ne fournit pas ici. Essayez avec une version récente de Chrome, Edge, Firefox ou Safari, accélération matérielle activée.</p>
 <canvas id="static" width="160" height="90" aria-hidden="true"></canvas>
 
 <div id="osd" hidden>
@@ -283,6 +294,7 @@ label.btn{position:relative;cursor:pointer}
     <label class="btn" for="scan-file">Charger un scan<input type="file" id="scan-file" accept=".spz,.ply,.splat,.ksplat,.sog"></label>
   </div>
   <p id="scan-status" role="status"></p>
+  <p id="credits" class="credits" hidden>Données cartographiques : © IGN — LiDAR HD, BD ORTHO et BD TOPO, Licence Ouverte 2.0.</p>
   <div id="scanbar" hidden>
     <button type="button" id="sc-flip" title="Change l'orientation du scan">Retourner</button>
     <button type="button" id="sc-up" title="Remonte le sol de 3 cm">Sol +</button>
@@ -326,6 +338,10 @@ const G = 9.81, DEG = Math.PI / 180;
 
 /* ------------------------------------------------------------------ renderer and scene */
 const canvas = $('view');
+if (!document.createElement('canvas').getContext('webgl2')) {            // say so plainly instead of leaving a dead menu
+  document.getElementById('nogl').hidden = false; document.getElementById('menu').hidden = true;
+  throw new Error('WebGL 2 indisponible');
+}
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -2677,17 +2693,24 @@ function rebuildScan() {
     scan.floorAuto = false; const hsl = {}; new THREE.Color(scan.tint).getHSL(hsl);
     scan.floorMode = scan.floorCoverage >= 0.6 ? 0 : hsl.s < 0.14 ? 3 : hsl.h > 0.03 && hsl.h < 0.15 ? 1 : 2;
   }
-  const pick = () => { const id = queue[(Math.random() * queue.length) | 0]; return [navX(id % nav.nx), navZ((id / nav.nx) | 0)]; };
+  // the same scan always gets the same course, so a best time means something: the draw is seeded by the file's name and size
+  let seed = n >>> 0; for (const ch of scan.name) seed = (Math.imul(seed ^ ch.charCodeAt(0), 2654435761) >>> 0) || 1;
+  const srnd = () => { seed = (seed + 0x6D2B79F5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = () => { const id = queue[(srnd() * queue.length) | 0]; return [navX(id % nav.nx), navZ((id / nav.nx) | 0)]; };
   let bed = [world.spawn.pos.x, world.spawn.pos.z], bd = -1;
   for (let t = 0; t < 60; t++) { const [x, z] = pick(), d = Math.hypot(x - world.spawn.pos.x, z - world.spawn.pos.z); if (d > bd && d < 7) { bd = d; bed = [x, z]; } }
   world.bed.set(bed[0], 0, bed[1]);
   const found = [];
-  for (let t = 0; t < 500 && found.length < 6; t++) {
-    const [x, z] = pick(), y = rand(0.7, Math.min(1.7, H - 0.7));
-    if (Math.abs(x) > hx - 0.7 || Math.abs(z) > hz - 0.7) continue;
-    if (Math.hypot(x - world.spawn.pos.x, z - world.spawn.pos.z) < 1.3) continue;
-    if (found.some((g) => Math.hypot(g[0] - x, g[1] - y, g[2] - z) < 1.3)) continue;
-    if (clearAt(x, y, z, 0.5)) found.push([x, y, z]);
+  // ask for roomy spots first; in a cluttered scan, settle for tighter ones rather than a two-gate course
+  for (const [room, apart] of [[0.5, 1.3], [0.42, 1.1], [0.34, 0.95]]) {
+    for (let t = 0; t < 1500 && found.length < 6; t++) {
+      const [x, z] = pick(), y = 0.7 + srnd() * (Math.min(1.7, H - 0.7) - 0.7);
+      if (Math.abs(x) > hx - 0.7 || Math.abs(z) > hz - 0.7) continue;
+      if (Math.hypot(x - world.spawn.pos.x, z - world.spawn.pos.z) < apart) continue;
+      if (found.some((g) => Math.hypot(g[0] - x, g[1] - y, g[2] - z) < apart)) continue;
+      if (clearAt(x, y, z, room)) found.push([x, y, z]);
+    }
+    if (found.length >= 5) break;
   }
   const ordered = []; let px = world.spawn.pos.x, pz = world.spawn.pos.z;
   while (found.length) {
@@ -2760,7 +2783,8 @@ function syncLevelUi() {
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city;
+  $('btn-dog').hidden = world.city; $('credits').hidden = !world.city;
+  if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = lvl === 'bureau' ? 'Prototype · niveau « Bureau test »' : "Prototype · niveau « Marseille, rue d'Italie »"; $('lede').textContent = LEDE[lvl]; }
 }
 function backToOffice() {
@@ -2768,6 +2792,19 @@ function backToOffice() {
   resetRun(); openMenu('menu');
 }
 function exitScan() { leaveScan(); backToOffice(); }
+/* Come back to the level played last. A level that failed to open is not tried again automatically. */
+const levelRestore = { busy: true };
+async function restoreLevel() {
+  const want = store.get('drone-bureau-niveau') || '', failed = store.get('drone-bureau-niveau-essai') === want;
+  levelRestore.busy = false;
+  if (!want || want === 'bureau' || failed || game.state === 'play') return;
+  store.set('drone-bureau-niveau-essai', want);
+  try {
+    if (want === 'marseille') await setLevel('marseille');
+    else if (want.startsWith('lvl:')) { const i = bundled.list.findIndex((e) => e.file === want.slice(4)); if (i >= 0) await loadBundled(i); }
+    else if (want.startsWith('scan:')) { const r = recents.list.find((e) => e.name === want.slice(5)); if (r) await loadScanFile(r.file); }
+  } finally { store.set('drone-bureau-niveau-essai', ''); }
+}
 let levelBusy = false;
 async function setLevel(id) {
   if (levelBusy || game.state === 'play') return;
@@ -2785,7 +2822,7 @@ droneBlob.rotation.x = -Math.PI / 2; droneBlob.visible = false; droneBlob.userDa
 /* ------------------------------------------------------------------ game flow */
 const game = { state: 'menu', next: 0, time: 0, running: false, caught: 0, crashes: 0, prev: new V3(), orbit: 0, splits: [], best: null, record: false };
 const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`; };
-const bestKey = () => `drone-bureau-record-${world.isScan ? 'scan' : world.city ? 'marseille-italie' : LEVEL_BUREAU.id}-${settings.craft}`;
+const bestKey = () => `drone-bureau-record-${world.isScan ? 'scan-' + scan.name : world.city ? 'marseille-italie' : LEVEL_BUREAU.id}-${settings.craft}`;
 function loadBest() { try { const b = JSON.parse(store.get(bestKey()) || 'null'); return b && b.time > 0 && Array.isArray(b.splits) ? b : null; } catch { return null; } }
 const MEDAL_NAME = { or: 'Médaille d\'or', argent: 'Médaille d\'argent', bronze: 'Médaille de bronze' };
 function medalFor(t) { if (world.isScan || world.city) return null; const m = LEVEL_BUREAU.medals[settings.craft]; return t <= m.or ? 'or' : t <= m.argent ? 'argent' : t <= m.bronze ? 'bronze' : null; }
@@ -3131,7 +3168,7 @@ function start(saved) {
   const q = store.get('drone-bureau-qualite');
   if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
   setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCraft(settings.craft);
-  recentsLoad(); bundledLoad();
+  Promise.all([recentsLoad(), bundledLoad()]).then(restoreLevel);
   requestAnimationFrame(frame);
 }
 window.claude?.hot?.snapshot?.(() => ({ mode: settings.mode, cam: settings.cam, craft: settings.craft }));
