@@ -433,7 +433,7 @@ const LEVEL_BUREAU = {
 
 /* ------------------------------------------------------------------ world state */
 const world = {
-  name: '', isScan: false, city: false, monde: false, groundAt: null, surfAt: null,
+  name: '', isScan: false, city: false, cityId: '', monde: false, groundAt: null, surfAt: null,
   group: new THREE.Group(),       // visuals of the hand-built room
   colliders: [],                  // {min:[x,y,z], max:[x,y,z], dogIgnore}
   vox: null,                      // occupancy grid built from a scan
@@ -2199,23 +2199,35 @@ const city = { data: null, built: false, key: '', off: new V3(), group: new THRE
 city.group.visible = false; scene.add(city.group);
 const CITY_PALETTE = [0xe9dcc3, 0xdfc79d, 0xe5cbb8, 0xdcd6c8, 0xecdcab, 0xe7e3da, 0xdbb093, 0xd9c9b0, 0xe8d3bd, 0xcfd3d0];
 
-async function loadCityData() {
-  if (city.data) return city.data;
-  const el = document.getElementById('data-marseille'); if (!el) throw new Error('données absentes');
-  const b64 = el.textContent.trim(), bin = atob(b64), gz = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
+async function loadCityData(which = 'marseille') {
+  city.packs = city.packs || {};
+  if (city.packs[which]) return (city.data = city.packs[which]);
+  let gz;
+  if (which === 'marseille') {                                             // the home level travels inside the page
+    const el = document.getElementById('data-marseille'); if (!el) throw new Error('données absentes');
+    const b64 = el.textContent.trim(), bin = atob(b64); gz = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
+  } else {                                                                 // the larger ones are fetched from beside it
+    const r = await fetch(`levels/${which}/city.pack`); if (!r.ok) throw new Error(`levels/${which}/city.pack : ${r.status}`);
+    gz = new Uint8Array(await r.arrayBuffer());
+  }
   const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const hl = new DataView(raw.buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + hl)));
   const part = {}; for (const [k, off, len] of head.index) part[k] = raw.slice(4 + hl + off, 4 + hl + off + len);
   const image = async (bytes) => { const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; return t; };
-  city.data = {
+  head.id = which;
+  city.data = city.packs[which] = {
     head, dsm: new Uint16Array(part.dsm.buffer), dtm: new Uint16Array(part.dtm.buffer), ids: new Uint16Array(part.ids.buffer), coords: new Int16Array(part.coords.buffer), flags: part.flags,
     trees: new Float32Array(part.trees.buffer), ctx: new Uint16Array(part.ctx.buffer), ortho: await image(part.ortho), ctxOrtho: await image(part.ctxortho),
-    photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null,
+    photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null, paint: null,
   };
   if (part.roadmask) {                                                     // carriageways (R), road paint and kerbs (G), paved public space (B), from OpenStreetMap
     const t = new THREE.Texture(await createImageBitmap(new Blob([part.roadmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
     t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; city.data.road = t;
+  }
+  if (part.paintmask) {                                                    // large levels: the paint alone, twice as fine, one byte a texel
+    const t = new THREE.Texture(await createImageBitmap(new Blob([part.paintmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; city.data.paint = t;
   }
   await loadFacadePhotos(city.data);
   return city.data;
@@ -2257,22 +2269,25 @@ function roofTiles(mat, span) {
   };
   mat.customProgramCacheKey = () => 'roof-tiles';
 }
-function groundLayers(mat, mask, span) {
+function groundLayers(mat, mask, span, paint) {
   groundTextures();
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRoad = { value: mask }; sh.uniforms.uAsphalt = { value: city.tex.asphalt }; sh.uniforms.uPaving = { value: city.tex.paving }; sh.uniforms.uSpan = { value: span };
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRoad, uAsphalt, uPaving; uniform float uSpan;')
+    sh.uniforms.uRoad = { value: mask }; sh.uniforms.uPaint = { value: paint || mask }; sh.uniforms.uAsphalt = { value: city.tex.asphalt }; sh.uniforms.uPaving = { value: city.tex.paving }; sh.uniforms.uSpan = { value: span };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRoad, uPaint, uAsphalt, uPaving; uniform float uSpan; float gWater = 0.0;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-      { vec3 lay = texture2D(uRoad, vMapUv).rgb; vec2 m = vMapUv * uSpan;
+      { vec3 lay = texture2D(uRoad, vMapUv).rgb; vec2 m = vMapUv * uSpan; float water = 0.0; ${paint ? 'water = lay.g; lay.g = texture2D(uPaint, vMapUv).r;' : ''}
         float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)), shade = clamp(0.74 + lum * 1.2, 0.74, 1.15);
         vec3 big = texture2D(uAsphalt, m / 23.0 + 0.37).rgb;
         vec3 asp = texture2D(uAsphalt, m / 3.3).rgb * (0.95 + 1.5 * big.g) * shade;
         vec3 pav = texture2D(uPaving, m / 2.4).rgb * (0.66 + 0.6 * big.r) * shade;
         diffuseColor.rgb = mix(diffuseColor.rgb, pav, lay.b);
         diffuseColor.rgb = mix(diffuseColor.rgb, asp, lay.r);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.82, 0.78) * min(shade, 1.0), lay.g * (0.6 + 1.6 * big.b)); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.82, 0.78) * min(shade, 1.0), lay.g * (0.6 + 1.6 * big.b));
+        gWater = water * (1.0 - smoothstep(0.34, 0.55, lum));                                    // the harbour: dark, glossy water; boats and pontoons (bright in the photo) stay
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.10, 0.125) * (0.75 + 0.9 * big.r), gWater); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.07, gWater);');
   };
-  mat.customProgramCacheKey = () => 'ground-layers';
+  mat.customProgramCacheKey = () => 'ground-layers' + (paint ? '-p' : '');
 }
 
 /* Real facades: street-level photos (Panoramax, open licence) projected on the walls the cameras saw, in a few atlas pages kept
@@ -2429,7 +2444,7 @@ function cutRects(ax, az, bx, bz, y0, y1, cuts) {
 function buildCity(D, opt = {}) {
   const Hd = cityHead(D.head, opt.S || D.head.S), S = Hd.S, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, G = city.group, z0 = Hd.zmin - Hd.alt0, cuts = opt.cuts || null;
   if (city.built) disposeCity();
-  buildFacadeLibrary();
+  buildFacadeLibrary(); const CU = Hd.cu || 100, CM = Hd.cs / 0.5;      // footprint units to the metre; cell size against the 50 cm the roof rules were written for
   const kq = Hd.kiosque ? Hd.kiosque.i : -1, ids = D.ids.slice(); if (kq >= 0) for (let i = 0; i < n * n; i++) if (ids[i] === kq + 1) ids[i] = 0;   // the kiosk is replaced, see below
   const gnd = new Float32Array(n * n), roof = new Float32Array(n * n).fill(-1e9);
   for (let i = 0; i < n * n; i++) gnd[i] = (z0 + D.dtm[i] / 100) / S;
@@ -2444,7 +2459,7 @@ function buildCity(D, opt = {}) {
   // ---- buildings: rings in game axes, bounding boxes on the grid
   const Bs = []; let ci = 0, fi = 0;
   for (const [eave, base, floors, usage, lens] of Hd.buildings) {
-    const rings = lens.map((len) => { const r = []; for (let k = 0; k < len; k++, ci += 2) r.push([D.coords[ci] / 100 / S, -D.coords[ci + 1] / 100 / S, D.flags[fi++]]); return r; });
+    const rings = lens.map((len) => { const r = []; for (let k = 0; k < len; k++, ci += 2) r.push([D.coords[ci] / CU / S, -D.coords[ci + 1] / CU / S, D.flags[fi++]]); return r; });
     Bs.push({ eave: eave / S, base: base / S, floors, usage, rings, r0: n, r1: -1, c0: n, c1: -1 });
   }
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const id = ids[r * n + c]; if (!id) continue; const b = Bs[id - 1]; if (r < b.r0) b.r0 = r; if (r > b.r1) b.r1 = r; if (c < b.c0) b.c0 = c; if (c > b.c1) b.c1 = c; }
@@ -2454,7 +2469,7 @@ function buildCity(D, opt = {}) {
     const dist = new Uint8Array(n * n).fill(255); let front = [];
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const i = r * n + c, id = ids[i]; if (!id) continue; if (r === 0 || c === 0 || r === n - 1 || c === n - 1 || ids[i - 1] !== id || ids[i + 1] !== id || ids[i - n] !== id || ids[i + n] !== id) { dist[i] = 1; front.push(i); } }
     for (let d = 2; d <= 6 && front.length; d++) { const next = []; for (const i of front) for (const j of [i - 1, i + 1, i - n, i + n]) if (j >= 0 && j < n * n && ids[j] === ids[i] && dist[j] === 255) { dist[j] = d; next.push(j); } front = next; }
-    for (let i = 0; i < n * n; i++) if (ids[i] && dist[i] <= 6) { const e = Bs[ids[i] - 1].eave; roof[i] = clamp(roof[i], e - dist[i] * 0.5 / S, e + (dist[i] - 0.5) * 0.45 / S); }
+    for (let i = 0; i < n * n; i++) if (ids[i] && dist[i] <= 6) { const e = Bs[ids[i] - 1].eave; roof[i] = clamp(roof[i], e - dist[i] * 0.5 * CM / S, e + (dist[i] - 0.5) * 0.45 * CM / S); }
     const med = roof.slice(), w9 = new Float32Array(9);                                             // chimneys and aerials come out as needles at 50 cm: a median takes them off
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) { const i = r * n + c, id = ids[i]; if (!id) continue; let k = 0; for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const j = i + dr * n + dc; w9[k++] = ids[j] === id ? med[j] : med[i]; } w9.sort(); roof[i] = w9[4]; }
   }
@@ -2468,7 +2483,7 @@ function buildCity(D, opt = {}) {
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
     const tar = surfaceMaterial('beton', 0x8f8f8f, 2 * hg * S, 2 * hg * S);                // fine grain under the photo, which is only 5 cm per texel at this scale
     const mat = new THREE.MeshStandardMaterial({ map: D.ortho, normalMap: tar.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.93, metalness: 0 });
-    if (D.road) groundLayers(mat, D.road, 2 * Hd.half);
+    if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
     const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; G.add(mesh); }
 
   // ---- walls
@@ -2693,7 +2708,7 @@ function buildCity(D, opt = {}) {
   });
   let gmin = 1e9; for (let i = 0; i < n * n; i++) if (gnd[i] < gmin) gmin = gnd[i];
   city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null };
-  city.built = true; city.key = opt.key || 'S' + S;
+  city.built = true; city.key = opt.key || Hd.id + ':S' + S;
 }
 const _treeGreen = new THREE.Color(0x3d5a2c);
 const CAR_COLORS = [0xe9e9e6, 0xd8d9db, 0x1c1d20, 0x5a5e64, 0x9aa0a6, 0x7a1d1d, 0x1f3b66, 0xb9b2a2, 0x2e4a3a, 0xc4c7cc];
@@ -2746,20 +2761,21 @@ function captureCityEnv(at) {
   const env = pmrem.fromCubemap(rt.texture); rt.dispose(); if (city.env) city.env.dispose(); city.env = env;
   scene.environment = env.texture; scene.environmentIntensity = 0.55; hide.forEach((o, i) => { o.visible = was[i]; });
 }
-async function enterCity() {
-  const D = await loadCityData();
+async function enterCity(which = 'marseille') {
+  const D = await loadCityData(which);
   if (world.isScan) leaveScan();
   clearWorld(); recClear(); world.group.visible = false; world.isScan = false; world.city = true; world.name = D.head.name;
-  if (city.key !== 'S' + D.head.S) buildCity(D);
-  city.off.set(0, 0, 0); city.group.position.set(0, 0, 0);
-  const C = city.col, lim = C.hg - 1.5, top = 25;
+  if (city.key !== D.head.id + ':S' + D.head.S) buildCity(D);
+  city.off.set(0, 0, 0); city.group.position.set(0, 0, 0); world.cityId = which;
+  let zmax = 0; for (let i = 0; i < D.dsm.length; i += 7) if (D.dsm[i] > zmax) zmax = D.dsm[i];
+  const C = city.col, lim = C.hg - 1.5, top = Math.max(25, (D.head.zmin - D.head.alt0 + zmax / 100) / D.head.S + 8);                     // a hill with a basilica on it needs a higher ceiling
   world.bounds.min.set(-lim, C.gmin - 0.5, -lim); world.bounds.max.set(lim, top, lim);
   addCollider(-lim - 4, -50, -lim - 4, lim + 4, top + 50, -lim, true); addCollider(-lim - 4, -50, lim, lim + 4, top + 50, lim + 4, true);
   addCollider(-lim - 4, -50, -lim, -lim, top + 50, lim, true); addCollider(lim, -50, -lim, lim + 4, top + 50, lim, true); addCollider(-lim - 4, top, -lim - 4, lim + 4, top + 4, lim + 4, true);
   world.groundAt = cityGround; world.surfAt = citySurf;
   city.group.visible = true; air.group.visible = false; dog.root.visible = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; camera.far = 12000; camera.updateProjectionMatrix();
-  scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.5, 0.62, 0.8), 0.0032); scene.background.setRGB(0.5, 0.62, 0.8);
+  scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.5, 0.62, 0.8), 0.0032 * 320 / Math.max(320, D.head.half)); scene.background.setRGB(0.5, 0.62, 0.8);
   lights.sun.color.set(0xfff1dc); lights.sun.intensity = 4.6; lights.hemi.color.set(0xdfe6f2); lights.hemi.groundColor.set(0x9a8f82); lights.hemi.intensity = 0.8;
   lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; });
   lights.sunDir.copy(city.toSun).multiplyScalar(-1); setShadowBox({ left: -15, right: 15, top: 15, bottom: -15, near: 20, far: 130, bias: -0.0005, normalBias: 0.035 });
@@ -3325,7 +3341,7 @@ function packGround(D, S, x, z) {                                        // the 
 }
 
 async function enterMonde() {
-  const D = await loadCityData();
+  const D = await loadCityData('marseille');
   scanStatus('Téléchargement du Carton…');
   const r = await fetch('levels/' + MONDE.file); if (!r.ok) throw new Error(`levels/${MONDE.file} : ${r.status}`);
   scanStatus('Découpe du bureau…');
@@ -3686,6 +3702,7 @@ function leaveScan() {
 const LEDE = {
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
   monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir, côté cour (les barreaux ont été sciés), par-dessus le toit jusqu'à la rue, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
+  bb: "Marseille en grand : 1,6\u00a0km de côté, du Vieux-Port à la Plaine et jusqu'à Notre-Dame de la Garde, 12\u00a0000 immeubles, toujours à l'échelle 1:4. Le grand tour part du bureau, descend la Canebière, survole le port, grimpe à la Bonne Mère et revient par la préfecture et la Plaine. Relief et toits au mètre (LiDAR IGN), voirie et arbres d'après OpenStreetMap ; les façades photo arriveront dans un second temps.",
   marseille: "Le quartier du bureau, reconstruit depuis les données ouvertes de l'IGN : relief et toits au LiDAR à 50\u00a0cm, photo aérienne à 20\u00a0cm, 2\u00a0395 immeubles sur 640\u00a0m de côté, avec chaussées, trottoirs, passages piétons, rails du tram et arbres placés d'après OpenStreetMap, lampadaires, voitures garées, et le Kiosque de la place Félix-Baret à sa vraie mesure. Cours Lieutaud, autour de la préfecture et dans quelques rues voisines, les façades sont les vraies : 2,4\u00a0km de murs habillés avec les photos de rue Panoramax. Ailleurs, là où aucune photo libre n'existe encore (la rue d'Italie en fait partie), elles viennent de la bibliothèque. Tout est à l'échelle 1:4. Douze portes entre la rue d'Italie et la rue de Rome ; pas de chien dehors.",
 };
 /* Levels in the menu: the two built-in ones, then the scans loaded most recently. The scans are kept in the browser
@@ -3718,8 +3735,8 @@ async function recentsAdd(file) {
   try { const db = await scanDb(), st = db.transaction('scans', 'readwrite').objectStore('scans'); st.put({ name: file.name, blob: file, time: Date.now() }); for (const e of dropped) st.delete(e.name); } catch { /* kept for this session only */ }
 }
 function syncLevelUi() {
-  const lvl = world.monde ? 'monde' : world.city ? 'marseille' : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"));
+  const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · du Vieux-Port à la Bonne Mère'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
@@ -3728,7 +3745,7 @@ function syncLevelUi() {
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
   $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city;
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
-  if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
+  if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
 function backToOffice() {
   recClear(); buildRoom(LEVEL_BUREAU); syncFx(); syncLevelUi();
@@ -3743,7 +3760,7 @@ async function restoreLevel() {
   if (!want || want === 'bureau' || failed || game.state === 'play') return;
   store.set('drone-bureau-niveau-essai', want);
   try {
-    if (want === 'marseille' || want === 'monde') await setLevel(want);
+    if (want === 'marseille' || want === 'monde' || want === 'bb') await setLevel(want);
     else if (want.startsWith('lvl:')) { const i = bundled.list.findIndex((e) => e.file === want.slice(4)); if (i >= 0) await loadBundled(i); }
     else if (want.startsWith('scan:')) { const r = recents.list.find((e) => e.name === want.slice(5)); if (r) await loadScanFile(r.file); }
   } finally { store.set('drone-bureau-niveau-essai', ''); }
@@ -3757,10 +3774,10 @@ async function setLevel(id) {
     try { await new Promise((r) => setTimeout(r, 30)); await enterMonde(); syncLevelUi(); }
     catch (e) { console.error(e); scanStatus(`Le niveau Le Carton → Marseille n'a pas pu être chargé (${e.message}).`); if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
     levelBusy = false;
-  } else if (id === 'marseille') {
-    if (world.city && !world.monde) return;
-    levelBusy = true; scanStatus('Chargement de Marseille…');
-    try { await new Promise((r) => setTimeout(r, 30)); await enterCity(); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); }
+  } else if (id === 'marseille' || id === 'bb') {
+    if (world.city && !world.monde && world.cityId === id) return;
+    levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une vingtaine de Mo)…' : 'Chargement de Marseille…');
+    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
     levelBusy = false;
   } else if (world.city || world.isScan) { if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
