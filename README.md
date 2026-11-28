@@ -7,6 +7,7 @@ Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une voitur
 - **Le Carton** : le bureau scanné au téléphone (cuisine, couloir, début de l'open space), en Gaussian splats au format SPZ, rangé dans `levels/` et listé dans `levels/index.json`.
 - **Le Carton → Marseille** : le bureau scanné posé à sa place au deuxième étage du 18 rue d'Italie, dans le quartier reconstruit à l'échelle 1:1. On sort par la fenêtre à barreaux du couloir, côté cour, par-dessus le toit jusqu'à la rue, retour par la même fenêtre. Le niveau découpe `levels/le-carton.spz` au chargement.
 - **Façades photo** : cours Lieutaud, autour de la préfecture et dans quelques rues voisines, 2,4 km de murs portent les vraies façades, projetées depuis les panoramas de rue [Panoramax](https://panoramax.fr) (instance IGN, Licence Ouverte 2.0 : Région Sud – Immergis, Ville de Marseille, Geovelo). Les pages de textures sont dans `levels/marseille/`. Les rues sans photo libre gardent des façades dessinées.
+- **Voirie et arbres** : chaussées, trottoirs, bordures, passages piétons, rails du tram et arbres sont placés d'après [OpenStreetMap](https://www.openstreetmap.org/copyright) (© les contributeurs d'OpenStreetMap, ODbL) ; les toits de tuiles reçoivent un grain de tuiles canal.
 
 Tout tient dans `index.html` ; three.js et le moteur de splats Spark sont chargés depuis jsDelivr. Pour ajouter un niveau, déposer un fichier `.spz` dans `levels/` et l'ajouter à `levels/index.json`.
 
