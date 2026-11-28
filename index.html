@@ -433,7 +433,7 @@ const LEVEL_BUREAU = {
 
 /* ------------------------------------------------------------------ world state */
 const world = {
-  name: '', isScan: false, city: false, groundAt: null, surfAt: null,
+  name: '', isScan: false, city: false, monde: false, groundAt: null, surfAt: null,
   group: new THREE.Group(),       // visuals of the hand-built room
   colliders: [],                  // {min:[x,y,z], max:[x,y,z], dogIgnore}
   vox: null,                      // occupancy grid built from a scan
@@ -1104,16 +1104,16 @@ function setGates(list) {
   for (const g of list) {
     const grp = new THREE.Group(); grp.position.fromArray(g.pos); grp.rotation.y = g.yaw; world.gateGroup.add(grp);
     const add = (geo, mat, x, y, z, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; grp.add(m); return m; };
-    const fat = world.city ? 2.4 : 1;                                   // outdoors the hoops are seen from far away
+    const out = g.out ?? world.city, fat = out ? 2.4 : 1;                                   // outdoors the hoops are seen from far away
     add(new THREE.TorusGeometry(g.r, 0.02 * fat, 12, 64), body, 0, 0, 0);
     const led = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xffffff, emissiveIntensity: 0.5, roughness: 0.4 });
     add(new THREE.TorusGeometry(g.r - 0.016 * fat, 0.0095 * fat * 1.3, 8, 64), led, 0, 0, 0, false);
     const gy = world.groundAt ? world.groundAt(g.pos[0], g.pos[2]) : 0, up = g.pos[1] - gy;
-    if (world.city && up >= 1.0) {
+    if (out && up >= 1.0) {
       // outdoors a high gate simply hovers: four small rotor pods on the rim
       for (const a of [0.79, 2.36, 3.93, 5.5]) add(new THREE.CylinderGeometry(0.035, 0.035, 0.012, 12), body, Math.cos(a) * (g.r + 0.03), Math.sin(a) * (g.r + 0.03), 0, false).rotation.x = Math.PI / 2;
     } else if (up >= 1.0) {
-      for (const sx of [-1, 1]) { const ax = sx * g.r * 0.5, ay = g.r * 0.866, len = Math.max(0.05, H - g.pos[1] - ay); add(new THREE.CylinderGeometry(0.0022, 0.0022, len, 5), wire, ax, ay + len / 2, 0, false); }
+      for (const sx of [-1, 1]) { const ax = sx * g.r * 0.5, ay = g.r * 0.866, len = Math.max(0.05, (g.ceil ?? H) - g.pos[1] - ay); add(new THREE.CylinderGeometry(0.0022, 0.0022, len, 5), wire, ax, ay + len / 2, 0, false); }
     } else {
       const len = Math.max(0.02, up - g.r); add(new THREE.CylinderGeometry(0.012, 0.012, len, 8), body, 0, -g.r - len / 2, 0);
       add(new THREE.CylinderGeometry(0.17, 0.19, 0.016, 24), body, 0, -up + 0.008, 0);
@@ -2195,7 +2195,7 @@ $('rp-line').addEventListener('click', (e) => { const r = e.currentTarget.getBou
    photo and BD TOPO building footprints. The world is drawn at 1:4, so a 13 cm plane behaves like a 50 cm one in
    real streets. Ground and roofs carry the photo; walls are extruded from the footprints and dressed with facades
    from the library, because nothing seen from the sky tells what a facade looks like. */
-const city = { data: null, built: false, group: new THREE.Group(), col: null, sky: null, env: null, toSun: new V3(), tex: {} };
+const city = { data: null, built: false, key: '', off: new V3(), group: new THREE.Group(), col: null, sky: null, env: null, toSun: new V3(), tex: {} };
 city.group.visible = false; scene.add(city.group);
 const CITY_PALETTE = [0xe9dcc3, 0xdfc79d, 0xe5cbb8, 0xdcd6c8, 0xecdcab, 0xe7e3da, 0xdbb093, 0xd9c9b0, 0xe8d3bd, 0xcfd3d0];
 
@@ -2319,12 +2319,51 @@ function buildFacadeLibrary() {
 }
 
 /* ---- geometry */
-function buildCity(D) {
-  const Hd = D.head, S = Hd.S, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, G = city.group, z0 = Hd.zmin - Hd.alt0;
+/* The pack is drawn at 1:4. The world level puts the scanned office (1:1) in the street, so the city is built again at 1:1:
+   positions stored in pack units are scaled, sizes given in metres are divided by the new S as everywhere else. */
+function cityHead(head, S) {
+  if (S === head.S) return head;
+  const f = head.S / S, p2 = (q) => [q[0] * f, q[1] * f], g4 = (g) => [g[0] * f, g[1] * f, g[2] * f, g[3]];
+  return { ...head, S, spawn: p2(head.spawn), air: head.air.map(g4), car: head.car.map(g4), roads: (head.roads || []).map((r) => ({ ...r, pts: r.pts.map(p2) })),
+    kiosque: head.kiosque && { ...head.kiosque, x: head.kiosque.x * f, z: head.kiosque.z * f } };
+}
+function disposeCity() {
+  city.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== city.sky?.material && !Object.values(city.mat || {}).includes(o.material)) [].concat(o.material).forEach((m) => m.dispose()); });
+  city.group.clear(); city.built = false; city.kiosque = null; city.col = null; city.key = '';
+}
+/* Wall pieces inside a cut (a convex prism: polygon in plan, height range) are left out, visuals and collisions alike.
+   Works on (t along the wall, height) rectangles, so the facade textures keep their coordinates around a hole. */
+function cutRects(ax, az, bx, bz, y0, y1, cuts) {
+  let rects = [[0, 1, y0, y1]];
+  for (const c of cuts || []) {
+    const out = [];
+    for (const r of rects) {
+      let t0 = 0, t1 = 1; const ex = bx - ax, ez = bz - az, P = c.poly;      // clip the segment against each edge of the convex polygon (counter-clockwise or not: sign from the centre)
+      for (let i = 0; i < P.length && t0 < t1; i++) {
+        const [px, pz] = P[i], [qx, qz] = P[(i + 1) % P.length], nx = qz - pz, nz = px - qx, sgn = Math.sign((c.cx - px) * nx + (c.cz - pz) * nz) || 1;
+        const f0 = sgn * ((ax - px) * nx + (az - pz) * nz), de = sgn * (ex * nx + ez * nz);
+        if (Math.abs(de) < 1e-9) { if (f0 < 0) t1 = -1; continue; }
+        const t = -f0 / de; if (de > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+      }
+      const a = Math.max(r[0], t0), b = Math.min(r[1], t1), lo = Math.max(r[2], c.y0), hi = Math.min(r[3], c.y1);
+      if (a >= b || lo >= hi) { out.push(r); continue; }
+      if (a > r[0]) out.push([r[0], a, r[2], r[3]]); if (b < r[1]) out.push([b, r[1], r[2], r[3]]);
+      if (lo > r[2]) out.push([a, b, r[2], lo]); if (hi < r[3]) out.push([a, b, hi, r[3]]);
+    }
+    rects = out;
+  }
+  return rects;
+}
+function buildCity(D, opt = {}) {
+  const Hd = cityHead(D.head, opt.S || D.head.S), S = Hd.S, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, G = city.group, z0 = Hd.zmin - Hd.alt0, cuts = opt.cuts || null;
+  if (city.built) disposeCity();
   buildFacadeLibrary();
   const kq = Hd.kiosque ? Hd.kiosque.i : -1, ids = D.ids.slice(); if (kq >= 0) for (let i = 0; i < n * n; i++) if (ids[i] === kq + 1) ids[i] = 0;   // the kiosk is replaced, see below
   const gnd = new Float32Array(n * n), roof = new Float32Array(n * n).fill(-1e9);
   for (let i = 0; i < n * n; i++) gnd[i] = (z0 + D.dtm[i] / 100) / S;
+  if (opt.flatten) { const F = opt.flatten, xs = F.poly.map((p) => p[0]), zs = F.poly.map((p) => p[1]);   // under the scanned office the ground steps down out of sight
+    const c0 = Math.max(0, Math.floor((Math.min(...xs) + hg) / cg) - 1), c1 = Math.min(n - 1, Math.ceil((Math.max(...xs) + hg) / cg) + 1), r0 = Math.max(0, Math.floor((Math.min(...zs) + hg) / cg) - 1), r1 = Math.min(n - 1, Math.ceil((Math.max(...zs) + hg) / cg) + 1);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (inPoly(F.poly, -hg + (c + 0.5) * cg, -hg + (r + 0.5) * cg)) gnd[r * n + c] = Math.min(gnd[r * n + c], F.y); }
   const X = (c) => -hg + (c + 0.5) * cg, uvOf = (x) => (x + hg) / (2 * hg);
   const groundAt = (x, z) => {
     const fc = clamp((x + hg) / cg - 0.5, 0, n - 1.001), fr = clamp((z + hg) / cg - 0.5, 0, n - 1.001), c = fc | 0, r = fr | 0, a = fc - c, b = fr - r, i = r * n + c;
@@ -2362,6 +2401,12 @@ function buildCity(D) {
   // ---- walls
   const W = { upper: { p: [], n: [], u: [], c: [] }, street: { p: [], n: [], u: [], c: [] }, blind: { p: [], n: [], u: [], c: [] } }, segs = [], col = new THREE.Color();
   const quad = (o, ax, az, bx, bz, y0, y1, nx, nz, u0, u1, v0, v1, k) => {
+    if (cuts) { const rs = cutRects(ax, az, bx, bz, y0, y1, cuts); if (rs.length !== 1 || rs[0][0] > 0 || rs[0][1] < 1 || rs[0][2] > y0 || rs[0][3] < y1) {
+      for (const [ta, tb, ya, yb] of rs) { const fy = (y) => v0 + (v1 - v0) * (y - y0) / (y1 - y0 || 1); quadRaw(o, ax + (bx - ax) * ta, az + (bz - az) * ta, ax + (bx - ax) * tb, az + (bz - az) * tb, ya, yb, nx, nz, u0 + (u1 - u0) * ta, u0 + (u1 - u0) * tb, fy(ya), fy(yb), k); }
+      return; } }
+    quadRaw(o, ax, az, bx, bz, y0, y1, nx, nz, u0, u1, v0, v1, k);
+  };
+  const quadRaw = (o, ax, az, bx, bz, y0, y1, nx, nz, u0, u1, v0, v1, k) => {
     o.p.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y0, az, bx, y1, bz, ax, y1, az);
     for (let i = 0; i < 6; i++) { o.n.push(nx, 0, nz); o.c.push(col.r * k, col.g * k, col.b * k); }
     o.u.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
@@ -2375,7 +2420,8 @@ function buildCity(D) {
       if (L < 1e-4 || (fl & 2)) continue;
       const nx = -ez / L, nz = ex / L, ga = groundAt(ax, az), gb = groundAt(bx, bz), gm = Math.max(ga, gb), y0 = Math.min(ga, gb) - 0.3, top = b.eave;
       if (top - y0 < 0.05) continue;
-      segs.push([ax, az, bx, bz, y0, top]);
+      if (cuts) for (const [ta, tb, ya, yb] of cutRects(ax, az, bx, bz, y0, top, cuts)) segs.push([ax + ex * ta, az + ez * ta, ax + ex * tb, az + ez * tb, ya, yb]);
+      else segs.push([ax, az, bx, bz, y0, top]);
       const Lm = L * S, Hm = (top - gm) * S;
       if ((fl & 1) || Lm < 1.7 || Hm < 2.6) { quad(W.blind, ax, az, bx, bz, y0, top, nx, nz, 0, Lm / 4, y0 * S / 4, top * S / 4, 0.96); continue; }
       const street = !!(fl & 4) && Hm > 6.5, corn = 0.45, gf = street ? Math.min(4.0, Hm * 0.45) : 0, est = Math.max(1, Math.round((Hm - gf - corn) / 3.25));
@@ -2453,7 +2499,7 @@ function buildCity(D) {
             accCar = 5.6 / S;
             for (const side of [-1, 1]) {
               if (rnd() > 0.55) continue; const off = w / 2 - 1.05 / S, cx = x + nx * side * off, cz = z + nz * side * off;
-              if (clearAt(cx, cz, 1.2 / S) && !nearJunction(cx, cz, 9 / S) && farFromCourse(cx, cz, 2.2) && cars.every((c) => Math.hypot(c[0] - cx, c[1] - cz) > 4.8 / S)) cars.push([cx, cz, Math.atan2(ux, uz), CAR_COLORS[(rnd() * CAR_COLORS.length) | 0]]);
+              if (clearAt(cx, cz, 1.2 / S) && !nearJunction(cx, cz, 9 / S) && farFromCourse(cx, cz, 8.8 / S) && cars.every((c) => Math.hypot(c[0] - cx, c[1] - cz) > 4.8 / S)) cars.push([cx, cz, Math.atan2(ux, uz), CAR_COLORS[(rnd() * CAR_COLORS.length) | 0]]);
             }
           }
         }
@@ -2510,7 +2556,7 @@ function buildCity(D) {
     city.sky.userData.noAO = true; city.sky.frustumCulled = false; city.sky.renderOrder = -10; G.add(city.sky); }
 
   // ---- collision data
-  const CELL = 1, gw = Math.ceil(2 * hg / CELL), buckets = Array.from({ length: gw * gw }, () => []);
+  const CELL = 4 / S, gw = Math.ceil(2 * hg / CELL), buckets = Array.from({ length: gw * gw }, () => []);
   const items = segs.map((s) => ({ t: 0, ax: s[0], az: s[1], bx: s[2], bz: s[3], y0: s[4], y1: s[5], r: s[6] || 0 }));
   for (const s of spheres) if (s[3] > 0) items.push({ t: 1, x: s[0], y: s[1], z: s[2], r: s[3] });
   items.forEach((it, i) => {
@@ -2518,19 +2564,21 @@ function buildCity(D) {
     for (let k = clamp(Math.floor((z0b + hg) / CELL), 0, gw - 1); k <= clamp(Math.floor((z1 + hg) / CELL), 0, gw - 1); k++) for (let j = clamp(Math.floor((x0 + hg) / CELL), 0, gw - 1); j <= clamp(Math.floor((x1 + hg) / CELL), 0, gw - 1); j++) buckets[k * gw + j].push(i);
   });
   let gmin = 1e9; for (let i = 0; i < n * n; i++) if (gnd[i] < gmin) gmin = gnd[i];
-  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S };
-  city.built = true;
+  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null };
+  city.built = true; city.key = opt.key || 'S' + S;
 }
 const _treeGreen = new THREE.Color(0x3d5a2c);
 const CAR_COLORS = [0xe9e9e6, 0xd8d9db, 0x1c1d20, 0x5a5e64, 0x9aa0a6, 0x7a1d1d, 0x1f3b66, 0xb9b2a2, 0x2e4a3a, 0xc4c7cc];
 
 /* ---- collision: terrain, wall rectangles, roofs, tree crowns */
 function cityCell(x, z) { const C = city.col, c = Math.floor((x + C.hg) / C.cg), r = Math.floor((z + C.hg) / C.cg); return c < 0 || r < 0 || c >= C.n || r >= C.n ? -1 : r * C.n + c; }
-function citySurf(x, z) { const C = city.col, i = cityCell(x, z), g = C.groundAt(x, z); return i >= 0 && C.ids[i] ? Math.max(g, C.roof[i]) : g; }
-function citySlope(x, z, out) { const C = city.col, e = C.cg; return out.set(C.groundAt(x - e, z) - C.groundAt(x + e, z), 2 * e, C.groundAt(x, z - e) - C.groundAt(x, z + e)).normalize(); }
+/* World coordinates in, world coordinates out: the city may sit at an offset (world level), its grids stay in its own frame. */
+function citySurf(x, z) { const C = city.col, o = city.off; x -= o.x; z -= o.z; const i = cityCell(x, z), g = C.groundAt(x, z); return (i >= 0 && C.ids[i] ? Math.max(g, C.roof[i]) : g) + o.y; }
+function cityGround(x, z) { return city.col.groundAt(x - city.off.x, z - city.off.z) + city.off.y; }
+function citySlope(x, z, out) { const C = city.col, e = C.cg; x -= city.off.x; z -= city.off.z; return out.set(C.groundAt(x - e, z) - C.groundAt(x + e, z), 2 * e, C.groundAt(x, z - e) - C.groundAt(x, z + e)).normalize(); }
 const _cn = new V3();
 function cityCollide(p, r, onHit) {
-  const C = city.col, mark = ++C.tick;
+  const C = city.col, mark = ++C.tick, o = city.off; p.sub(o);
   const j0 = clamp(Math.floor((p.x - r + C.hg) / C.CELL), 0, C.gw - 1), j1 = clamp(Math.floor((p.x + r + C.hg) / C.CELL), 0, C.gw - 1), k0 = clamp(Math.floor((p.z - r + C.hg) / C.CELL), 0, C.gw - 1), k1 = clamp(Math.floor((p.z + r + C.hg) / C.CELL), 0, C.gw - 1);
   for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (const ii of C.buckets[k * C.gw + j]) {
     if (C.stamp[ii] === mark) continue; C.stamp[ii] = mark; const it = C.items[ii];
@@ -2543,8 +2591,10 @@ function cityCollide(p, r, onHit) {
   }
   const i = cityCell(p.x, p.z);
   if (i >= 0 && C.ids[i]) { const ry = C.roof[i]; if (p.y - r < ry && p.y > ry - 0.4) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); } }
+  else if (i >= 0 && C.ceil) { const ry = C.ceil[i]; if (ry === ry && p.y - r < ry && p.y > ry - 0.05) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); } }   // roofs over the scanned office: hard from above only
   const gy = C.groundAt(p.x, p.z);
-  if (p.y - r < gy) { p.y = gy + r; onHit(citySlope(p.x, p.z, _cn)); }
+  if (p.y - r < gy) { p.y = gy + r; p.add(o); onHit(citySlope(p.x, p.z, _cn)); return; }
+  p.add(o);
 }
 function cityBlocked(x, y, z) { return y < citySurf(x, z) + 0.03; }
 
@@ -2554,10 +2604,10 @@ function setShadowBox(o) { const s = lights.sun.shadow, c = s.camera; c.left = o
 function citySun(x, y, z) {                                         // the shadow map follows the craft, in steps so its edges do not crawl
   const q = 0.5, t = lights.sun.target.position; t.set(Math.round(x / q) * q, Math.round(y / q) * q, Math.round(z / q) * q); lights.sun.position.copy(t).addScaledVector(city.toSun, 70);
 }
-function captureCityEnv() {
+function captureCityEnv(at) {
   const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(0.1, 6000, rt);
-  cam.position.copy(world.spawn.pos); cam.position.y += 3;
-  const hide = [world.gateGroup, drone.group, dog.root], was = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; });
+  if (at) cam.position.copy(at); else { cam.position.copy(world.spawn.pos); cam.position.y += 3; }
+  const hide = [world.gateGroup, drone.group, dog.root, ...(scan.mesh ? [scan.mesh] : [])], was = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; });
   scene.environment = null; cam.update(renderer, scene);
   const env = pmrem.fromCubemap(rt.texture); rt.dispose(); if (city.env) city.env.dispose(); city.env = env;
   scene.environment = env.texture; scene.environmentIntensity = 0.55; hide.forEach((o, i) => { o.visible = was[i]; });
@@ -2566,12 +2616,13 @@ async function enterCity() {
   const D = await loadCityData();
   if (world.isScan) leaveScan();
   clearWorld(); recClear(); world.group.visible = false; world.isScan = false; world.city = true; world.name = D.head.name;
-  if (!city.built) buildCity(D);
+  if (city.key !== 'S' + D.head.S) buildCity(D);
+  city.off.set(0, 0, 0); city.group.position.set(0, 0, 0);
   const C = city.col, lim = C.hg - 1.5, top = 25;
   world.bounds.min.set(-lim, C.gmin - 0.5, -lim); world.bounds.max.set(lim, top, lim);
   addCollider(-lim - 4, -50, -lim - 4, lim + 4, top + 50, -lim, true); addCollider(-lim - 4, -50, lim, lim + 4, top + 50, lim + 4, true);
   addCollider(-lim - 4, -50, -lim, -lim, top + 50, lim, true); addCollider(lim, -50, -lim, lim + 4, top + 50, lim, true); addCollider(-lim - 4, top, -lim - 4, lim + 4, top + 4, lim + 4, true);
-  world.groundAt = C.groundAt; world.surfAt = citySurf;
+  world.groundAt = cityGround; world.surfAt = citySurf;
   city.group.visible = true; air.group.visible = false; dog.root.visible = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; camera.far = 12000; camera.updateProjectionMatrix();
   scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.5, 0.62, 0.8), 0.0032); scene.background.setRGB(0.5, 0.62, 0.8);
@@ -2587,7 +2638,8 @@ async function enterCity() {
 }
 function leaveCity() {
   if (!world.city) return;
-  world.city = false; world.groundAt = null; world.surfAt = null; city.group.visible = false; dog.root.visible = true; air.group.visible = true;
+  if (world.monde) mondeSkinClear();
+  world.city = false; world.monde = false; world.groundAt = null; world.surfAt = null; city.group.visible = false; dog.root.visible = true; air.group.visible = true;
   scene.fog = null; camera.far = 120; camera.updateProjectionMatrix();
   lights.sun.color.set(0xffc68c); lights.hemi.color.set(0x9db8ea); lights.hemi.groundColor.set(0x6a5a4c); setShadowBox(OFFICE_SHADOW);
 }
@@ -2626,14 +2678,14 @@ function buildKiosque(K, groundAt, segs, S) {
   const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.1 * u, 0.7 * u), new THREE.MeshStandardMaterial({ color: 0xffd23a, side: THREE.DoubleSide, roughness: 0.6 })); flag.position.set(0.05 * u, cupH + 4.4 * u, -0.3 * u); g.add(flag);
   g.position.set(x, gy, z); city.group.add(g);
   segs.push([x, z, x, z, gy, gy + cupH + 3 * u, 1.75 * u]);
-  city.kiosque = { g, x, z, y: gy, top: gy + cupH + 3 * u, fries, flag, n, eaten: 0, regrow: 0, seen: false, spin: 0 };
+  city.kiosque = { g, x, z, y: gy, top: gy + cupH + 3 * u, R: 5.2 / S, fries, flag, n, eaten: 0, regrow: 0, seen: false, spin: 0 };
 }
 function animateKiosque(dt) {
   const k = city.kiosque; if (!k || !world.city) return;
   k.spin += dt; k.g.rotation.y = k.spin * 0.25;                                             // a rotating sign, as any self-respecting landmark
   k.flag.rotation.y = Math.sin(k.spin * 3) * 0.35;
   if (k.regrow > 0) { k.regrow -= dt; if (k.regrow <= 0) { k.fries.visible = true; if (game.state === 'play') toast('Le Kiosque a refait des frites'); } }
-  if (!k.seen && game.state === 'play' && Math.hypot(drone.pos.x - k.x, drone.pos.z - k.z) < 7) { k.seen = true; showBanner('Le Kiosque', 'Place Félix-Baret · frites depuis toujours', 2.2); }
+  if (!k.seen && game.state === 'play' && Math.hypot(drone.pos.x - city.off.x - k.x, drone.pos.z - city.off.z - k.z) < 7 * k.R / 1.3) { k.seen = true; showBanner('Le Kiosque', 'Place Félix-Baret · frites depuis toujours', 2.2); }
 }
 
 /* ------------------------------------------------------------------ placing a second scan by hand
@@ -2843,11 +2895,12 @@ function explode(p, n, power = 1, surface = true) {
   for (const c of chunks) { const d = c.m.position.distanceTo(p); if (d < 1.2 * s) { c.still = false; c.v.addScaledVector(_b.copy(c.m.position).sub(p).normalize(), 4 * s / (0.3 + d)); } }
   csnd.boom(dist, Math.min(1.3, s));
   const k = world.city && city.kiosque;                                 // shooting the Kiosque: a rain of chips, once in a while
-  if (k && k.fries.visible && Math.hypot(p.x - k.x, p.z - k.z) < 1.3 && p.y < k.top + 0.5) {
+  const kx = k ? k.x + city.off.x : 0, kz = k ? k.z + city.off.z : 0, ktop = k ? k.top + city.off.y : 0;
+  if (k && k.fries.visible && Math.hypot(p.x - kx, p.z - kz) < k.R && p.y < ktop + 0.5 * k.R / 1.3) {
     k.fries.visible = false; k.regrow = 12;
     const fm = new THREE.MeshStandardMaterial({ color: 0xf2c04a, roughness: 0.6, emissive: 0x3a2200, emissiveIntensity: 0.2 });
     for (let i = 0; i < 46; i++) {
-      const m = new THREE.Mesh(chunkGeo, fm); m.scale.set(0.08, 0.08, rand(0.7, 1.4)); m.position.set(k.x + rand(-0.3, 0.3), k.top - 0.4, k.z + rand(-0.3, 0.3)); m.castShadow = true; cgroup.add(m);
+      const m = new THREE.Mesh(chunkGeo, fm); m.scale.set(0.08, 0.08, rand(0.7, 1.4)); m.position.set(kx + rand(-0.3, 0.3), ktop - 0.4, kz + rand(-0.3, 0.3)); m.castShadow = true; cgroup.add(m);
       chunks.push({ m, v: new V3(rand(-1, 1), rand(1.5, 3), rand(-1, 1)).multiplyScalar(rand(1.5, 3.2)), w: new V3(rand(-12, 12), rand(-12, 12), rand(-12, 12)), life: rand(8, 12), burn: 0 });
     }
     while (chunks.length > 200) cgroup.remove(chunks.shift().m);
@@ -3077,6 +3130,152 @@ function updateCannonFx(dt) {
   drawCombatHud(dt);
 }
 
+/* ------------------------------------------------------------------ world level: Le Carton inside Marseille
+   The scanned office is set in the 1:1 city, its street wall on the rue d'Italie facade of its building (BD TOPO),
+   the barred corridor window as the way out. The scan is cropped to the office (what the phone saw through the
+   glass would hang in the street), the window opening is emptied of its bars, and the city leaves out every wall
+   piece that would stand inside the office or across the opening. Constants are in the scan file's own frame
+   (metres, Y up) and in the city frame at 1:1 (game axes: x east, z south, origin at 18 rue d'Italie). */
+const MONDE = {
+  file: 'le-carton.spz', name: 'Le Carton → Marseille',
+  win: [0.19, 0.70, 1.25], n: [0, 0, 1], wall: 0.4,                     // the window (bars, glass) and its outward normal, square to the scanned walls; outer face 40 cm further
+  hole: { x0: -0.45, x1: 0.65, y0: 0.10, y1: 1.88, z0: 1.02 },          // the opening, measured on the scan: 1.1 m wide, sill 1 m above the floor
+  outline: [[-2.9, 1.45], [8.75, 1.45], [8.75, -10.4], [2.55, -10.4], [2.55, -4.25], [-2.9, -4.25]],   // the office in plan: corridor and kitchen, open space
+  parts: [[-2.55, 1.1, 8.4, -3.9], [2.9, -3.8, 8.4, -10.05]],          // the same as two convex blocks, a little inside the walls: city walls in there are left out
+  skin: [0.651, 0.592, 0.526],                                         // colour of the scanned walls, for the opaque shell behind them
+  yRange: [-1.6, 2.7],
+  facade: { a: [6.68, 10.74], b: [-5.72, -11.26], at: [0, 0] },         // rue d'Italie front of building 1008, and the address point
+};
+function mondeYaw() {                                                    // turn the scan so the window faces out of the facade
+  const [ax, az] = MONDE.facade.a, [bx, bz] = MONDE.facade.b, L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
+  return Math.atan2(-dz, dx) - Math.atan2(MONDE.n[0], MONDE.n[2]);      // outward normal of a→b is (-dz, dx): the street side
+}
+function offsetPoly(P, g) {                                              // outline moved outwards by g (inwards if negative), mitred corners
+  let A = 0; for (let i = 0; i < P.length; i++) { const [x0, z0] = P[i], [x1, z1] = P[(i + 1) % P.length]; A += x0 * z1 - x1 * z0; }
+  const sg = A > 0 ? 1 : -1, N = P.map((p, i) => { const q = P[(i + 1) % P.length], ex = q[0] - p[0], ez = q[1] - p[1], L = Math.hypot(ex, ez) || 1; return [sg * ez / L, -sg * ex / L]; });
+  return P.map((p, i) => { const a = N[(i + P.length - 1) % P.length], b = N[i], d = 1 + a[0] * b[0] + a[1] * b[1]; return [p[0] + g * (a[0] + b[0]) / d, p[1] + g * (a[1] + b[1]) / d]; });
+}
+function mondeOfficePoly(grow) {                                         // the office outline in world x, z, grown (or shrunk) by `grow` metres
+  const m = scan.mesh; m.updateMatrixWorld(true);
+  return offsetPoly(MONDE.outline, grow).map(([x, z]) => { const v = new V3(x, 0, z).applyMatrix4(m.matrixWorld); return [v.x, v.z]; });
+}
+function inPoly(P, x, z) {
+  let inside = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, zi] = P[i], [xj, zj] = P[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside; }
+  return inside;
+}
+/* SPZ (v2/v3) filtered row by row: positions are decoded only to test them, every stored byte is copied as it is. */
+async function spzCrop(gz, keep) {
+  const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()), dv = new DataView(raw.buffer);
+  if (dv.getUint32(0, true) !== 0x5053474e) throw new Error('fichier SPZ illisible');
+  const ver = dv.getUint32(4, true), n = dv.getUint32(8, true), sh = raw[12], frac = raw[13]; if (ver < 2) throw new Error('SPZ trop ancien');
+  const rb = ver >= 3 ? 4 : 3, shd = [0, 3, 8, 15][sh] * 3, widths = [9, 1, 3, 3, rb, shd], starts = []; let o = 16;
+  for (const w of widths) { starts.push(o); o += w * n; }
+  const k = 1 / (1 << frac), i24 = (p) => { const v = raw[p] | (raw[p + 1] << 8) | (raw[p + 2] << 16); return (v & 0x800000 ? v - 0x1000000 : v) * k; };
+  const idx = new Uint32Array(n); let m = 0;
+  for (let i = 0; i < n; i++) { const p = 16 + i * 9; if (keep(i24(p), i24(p + 3), i24(p + 6))) idx[m++] = i; }
+  const out = new Uint8Array(16 + m * widths.reduce((a, b) => a + b, 0)); out.set(raw.subarray(0, 16)); new DataView(out.buffer).setUint32(8, m, true);
+  let q = 16; widths.forEach((w, b) => { if (!w) return; const s0 = starts[b]; for (let j = 0; j < m; j++) { const s = s0 + idx[j] * w; out.set(raw.subarray(s, s + w), q); q += w; } });
+  const z = new Uint8Array(await new Response(new Blob([out]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  return { bytes: z, kept: m, total: n };
+}
+function mondeKeep() {
+  const P = offsetPoly(MONDE.outline, 0.12), h = MONDE.hole, [y0, y1] = MONDE.yRange;
+  return (x, y, z) => y > y0 && y < y1 && inPoly(P, x, z) && !(x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1 && z > h.z0);
+}
+function packGround(D, S, x, z) {                                        // the terrain of the pack, before any city is built at that scale
+  const Hd = D.head, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, z0 = Hd.zmin - Hd.alt0, g = (i) => (z0 + D.dtm[i] / 100) / S;
+  const fc = clamp((x + hg) / cg - 0.5, 0, n - 1.001), fr = clamp((z + hg) / cg - 0.5, 0, n - 1.001), c = fc | 0, r = fr | 0, a = fc - c, b = fr - r, i = r * n + c;
+  return (g(i) * (1 - a) + g(i + 1) * a) * (1 - b) + (g(i + n) * (1 - a) + g(i + n + 1) * a) * b;
+}
+
+async function enterMonde() {
+  const D = await loadCityData();
+  scanStatus('Téléchargement du Carton…');
+  const r = await fetch('levels/' + MONDE.file); if (!r.ok) throw new Error(`levels/${MONDE.file} : ${r.status}`);
+  scanStatus('Découpe du bureau…');
+  const cut = await spzCrop(new Uint8Array(await r.arrayBuffer()), mondeKeep());
+  city.data = D;
+  await loadScanFile(new File([cut.bytes], 'le-carton-monde.spz'), false, true);
+  if (!world.monde) throw new Error(document.getElementById('scan-status').textContent || 'chargement interrompu');
+  scanStatus('');
+}
+
+/* Called at the end of rebuildScan: the office is in place in the world, the city is put around it. */
+function attachMonde() {
+  const D = city.data, M = MONDE, mesh = scan.mesh; if (!D || !mesh) return; mesh.updateMatrixWorld(true);
+  const W = (x, y, z) => new V3(x, y, z).applyMatrix4(mesh.matrixWorld);
+  const [ax, az] = M.facade.a, [bx, bz] = M.facade.b, L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
+  const t = (M.facade.at[0] - ax) * dx + (M.facade.at[1] - az) * dz, Flx = ax + dx * t, Flz = az + dz * t;
+  const wn = M.n, w = M.win, Fw = W(w[0] + wn[0] * M.wall, w[1], w[2] + wn[2] * M.wall), gF = packGround(D, 1, Flx, Flz);
+  const off = new V3(Fw.x - Flx, -0.03 - gF, Fw.z - Flz);                // the pavement just under the office floor
+  if (city.key !== 'monde') {
+    const loc = (P) => P.map(([x, z]) => [x - off.x, z - off.z]), withC = (c) => ({ ...c, cx: c.poly.reduce((s, p) => s + p[0], 0) / c.poly.length, cz: c.poly.reduce((s, p) => s + p[1], 0) / c.poly.length });
+    const h = M.hole, hole = loc([[h.x0 - 0.04, h.z0], [h.x1 + 0.04, h.z0], [h.x1 + 0.04, h.z0 + 1.6], [h.x0 - 0.04, h.z0 + 1.6]].map(([x, z]) => { const v = W(x, 0, z); return [v.x, v.z]; }));
+    const yl = (y) => W(0, y, 0).y - off.y;
+    const block = ([xa, za, xb, zb]) => loc([[xa, za], [xb, za], [xb, zb], [xa, zb]].map(([x, z]) => { const v = W(x, 0, z); return [v.x, v.z]; }));
+    const cuts = [...M.parts.map((b) => withC({ poly: block(b), y0: -1e4, y1: scan.H + 0.25 - off.y })), withC({ poly: hole, y0: yl(h.y0) - 0.04, y1: yl(h.y1) + 0.04 })];
+    city.mondeHole = { ...cuts[cuts.length - 1] };
+    buildCity(D, { S: 1, cuts, flatten: { poly: loc(mondeOfficePoly(0.4)), y: gF - 0.05 }, key: 'monde' });
+    const C = city.col, P = loc(mondeOfficePoly(0.1)); C.ceil = new Float32Array(C.n * C.n).fill(NaN);
+    for (let r = 0; r < C.n; r++) for (let c = 0; c < C.n; c++) {                 // roofs above the office are walked on, never felt from below
+      const i = r * C.n + c, x = -C.hg + (c + 0.5) * C.cg, z = -C.hg + (r + 0.5) * C.cg;
+      if (C.ids[i] && inPoly(P, x, z)) { C.ceil[i] = C.roof[i]; C.ids[i] = 0; }
+    }
+  }
+  const C = city.col;
+  mondeSkin(off);
+  city.off.copy(off); city.group.position.copy(off); city.group.visible = true;
+  world.city = true; world.monde = true; world.groundAt = cityGround; world.surfAt = citySurf; world.name = M.name;
+  const lim = C.hg - 1.5, top = 70, x0 = off.x - lim, x1 = off.x + lim, z0 = off.z - lim, z1 = off.z + lim;
+  world.bounds.min.set(x0, C.gmin + off.y - 0.5, z0); world.bounds.max.set(x1, top, z1);
+  addCollider(x0 - 4, -60, z0 - 4, x1 + 4, top + 50, z0, true); addCollider(x0 - 4, -60, z1, x1 + 4, top + 50, z1 + 4, true);
+  addCollider(x0 - 4, -60, z0, x0, top + 50, z1, true); addCollider(x1, -60, z0, x1 + 4, top + 50, z1, true); addCollider(x0 - 4, top, z0 - 4, x1 + 4, top + 4, z1 + 4, true);
+  // light: the city's sun and sky; the office keeps its photographed light
+  camera.far = 12000; camera.updateProjectionMatrix();
+  scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.5, 0.62, 0.8), 0.0008); scene.background.setRGB(0.5, 0.62, 0.8);
+  lights.sun.color.set(0xfff1dc); lights.sun.intensity = 4.6; lights.hemi.color.set(0xdfe6f2); lights.hemi.groundColor.set(0x9a8f82); lights.hemi.intensity = 0.8;
+  lights.sunDir.copy(city.toSun).multiplyScalar(-1); setShadowBox({ left: -15, right: 15, top: 15, bottom: -15, near: 20, far: 130, bias: -0.0005, normalBias: 0.035 });
+
+  // the course: a lap of the office, out of the window, along the street, over the roofs and back in
+  const nW = new V3(wn[0], 0, wn[2]).transformDirection(mesh.matrixWorld).setY(0).normalize(), dW = new V3(dx, 0, dz);
+  const winC = W((M.hole.x0 + M.hole.x1) / 2, (M.hole.y0 + M.hole.y1) / 2, w[2]), yawOut = Math.atan2(nW.x, nW.z);
+  const free = (p, r) => { for (let k = 0; k < 14; k++) { const a = k * 0.9, e = (k % 3 - 1) * 0.6; if (pointBlocked(p.x + Math.cos(a) * Math.cos(e) * r, p.y + Math.sin(e) * r, p.z + Math.sin(a) * Math.cos(e) * r)) return false; } return !pointBlocked(p.x, p.y, p.z); };
+  const lifted = (p, r) => { for (let k = 0; k < 24 && !free(p, r); k++) p.y += 0.5; return p; };
+  const street = (sgn) => {
+    const at = (u, v, h, roof) => { const p = Fw.clone().addScaledVector(nW, u).addScaledVector(dW, v * sgn); p.y = (roof ? citySurf(p.x, p.z) : cityGround(p.x, p.z)) + h; return lifted(p, 1.2); };
+    return [at(4, 14, 3), at(4, 34, 6), at(-6, 22, 4, true), at(4, -10, 4)];
+  };
+  const cost = (pts) => pts.reduce((s, p, i) => s + p.y, 0);
+  const A = street(1), B = street(-1), S4 = cost(A) <= cost(B) ? A : B;
+  const indoor = (world.courses.air || []).map((g) => ({ ...g, ceil: scan.H, out: false }));
+  const list = [...indoor.slice(0, 2), { pos: winC.clone().addScaledVector(nW, -0.3).toArray(), yaw: yawOut, r: 0.4, ceil: scan.H, out: false }];
+  let prev = winC; for (const p of S4) { list.push({ pos: p.toArray(), yaw: Math.atan2(p.x - prev.x, p.z - prev.z), r: 1.2, out: true }); prev = p; }
+  list.push({ pos: winC.clone().addScaledVector(nW, 2.2).toArray(), yaw: yawOut + Math.PI, r: 0.45, out: true });
+  if (indoor[2]) list.push(indoor[2]); else if (indoor[0]) list.push(indoor[0]);
+  world.courses.air = list; setGates(isCar() ? world.courses.ground : world.courses.air);
+  if (list[0]) world.spawn.yaw = Math.atan2(-(list[0].pos[0] - world.spawn.pos.x), -(list[0].pos[2] - world.spawn.pos.z));
+  city.mondeView = { win: winC, n: nW };
+  citySun(Fw.x, 2, Fw.z); captureCityEnv(Fw.clone().addScaledVector(nW, 4).setY(cityGround(Fw.x, Fw.z) + 2.5)); syncFx();
+}
+
+/* An opaque shell just behind the scanned walls and ceiling: a phone scan is a haze, and with a street behind it the walls
+   would show the houses across the road. Plain plaster in the colour of the scan, unlit like the scan, open at the window. */
+function mondeSkin(off) {
+  mondeSkinClear();
+  const P = mondeOfficePoly(0.1), H = scan.ceilY + 0.12, h = city.mondeHole, hole = { ...h, poly: h.poly.map(([x, z]) => [x + off.x, z + off.z]), cx: h.cx + off.x, cz: h.cz + off.z, y0: h.y0 + off.y, y1: h.y1 + off.y };
+  const pos = [], quad = (ax, az, bx, bz, y0, y1) => pos.push(ax, y0, az, bx, y1, bz, bx, y0, bz, ax, y0, az, ax, y1, az, bx, y1, bz);
+  for (let i = 0; i < P.length; i++) {
+    const [ax, az] = P[i], [bx, bz] = P[(i + 1) % P.length], ex = bx - ax, ez = bz - az;
+    for (const [ta, tb, ya, yb] of cutRects(ax, az, bx, bz, -0.1, H, [hole])) quad(ax + ex * ta, az + ez * ta, ax + ex * tb, az + ez * tb, ya, yb);
+  }
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(...MONDE.skin, THREE.SRGBColorSpace), side: THREE.DoubleSide, fog: false });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const walls = new THREE.Mesh(geo, mat), ceil = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)))), mat);
+  ceil.rotation.x = -Math.PI / 2; ceil.position.y = H;
+  city.mondeSkin = new THREE.Group(); city.mondeSkin.add(walls, ceil); city.mondeSkin.traverse((o) => { o.userData.noAO = true; }); scene.add(city.mondeSkin);
+}
+function mondeSkinClear() { if (city.mondeSkin) { scene.remove(city.mondeSkin); disposeTree(city.mondeSkin); city.mondeSkin = null; } }
+
 /* ------------------------------------------------------------------ scanned levels (experimental)
    A Gaussian-splat file is loaded with Spark, then the level is derived from it:
    floor height, a voxel collision grid, the dog's floor map, a start point and the gates. */
@@ -3088,7 +3287,7 @@ const ORIENTS = [[0, 0, 0], [Math.PI, 0, 0], [-Math.PI / 2, 0, 0], [Math.PI / 2,
 const FLOOR_MODES = ['ombres', 'parquet', 'moquette', 'beton', 'scan seul'];
 const scanStatus = (t) => { $('scan-status').textContent = t; };
 
-async function loadScanFile(file, remember = true) {
+async function loadScanFile(file, remember = true, monde = false) {
   try {
     scanStatus('Chargement du moteur de rendu…');
     if (!scan.SPARK) {
@@ -3119,11 +3318,12 @@ async function loadScanFile(file, remember = true) {
     if (n < 500) throw new Error('trop peu de points opaques pour calculer des collisions');
     if (scan.mesh) { scene.remove(scan.mesh); scan.mesh.dispose?.(); }
     clearPieces();
-    Object.assign(scan, { mesh, name: file.name, pts, cols, ext, alp, n, stride, scale: 1, floorAdj: 0, floorAuto: true });
+    Object.assign(scan, { mesh, name: file.name, pts, cols, ext, alp, n, stride, scale: 1, floorAdj: 0, floorAuto: true, monde, forceYaw: monde ? mondeYaw() : null });
     scan.orient = /\.spz$/i.test(file.name) ? 0 : bestOrientation();        // SPZ files are Y-up by specification
     scene.add(mesh);
     rebuildScan();
     scanStatus(`${file.name} : ${total.toLocaleString('fr-FR')} points, ${world.gates.length} portes placées.`);
+    if (monde) { syncLevelUi(); resetRun(); openMenu('menu'); return; }
     $('kicker').textContent = `Prototype · scan « ${file.name} »`; if (remember) recentsAdd(file); else syncLevelUi();
     $('lede').textContent = world.gates.length ? `${world.gates.length} portes ont été placées dans l'espace libre du scan. Le chien dort quelque part au sol.` : "Pas assez d'espace libre repéré pour placer des portes : vol libre, avec le chien.";
     resetRun(); openMenu('menu');
@@ -3163,13 +3363,13 @@ function rebuildScan() {
   place();
   // turn the scan so its walls run along the axes: test every degree and keep the one where points pile up into the sharpest lines
   let yaw = 0, best = -1; const stp = Math.max(1, Math.floor(n / 30000)), hu = new Float32Array(512), hv = new Float32Array(512);
-  for (let deg = 0; deg < 90; deg++) {
+  for (let deg = 0; deg < 90 && scan.forceYaw == null; deg++) {
     const c = Math.cos(deg * DEG), sn = Math.sin(deg * DEG); hu.fill(0); hv.fill(0);
     for (let i = 0; i < n; i += stp) { const u = Math.floor((X[i] * c + Z[i] * sn) / 0.06) + 256, v = Math.floor((-X[i] * sn + Z[i] * c) / 0.06) + 256; if (u >= 0 && u < 512) hu[u]++; if (v >= 0 && v < 512) hv[v]++; }
     let sc = 0; for (let k = 0; k < 512; k++) sc += hu[k] * hu[k] + hv[k] * hv[k];
     if (sc > best) { best = sc; yaw = deg; }
   }
-  if (yaw > 45) yaw -= 90; yaw *= DEG; scan.yaw = yaw;
+  if (yaw > 45) yaw -= 90; yaw *= DEG; if (scan.forceYaw != null) yaw = scan.forceYaw; scan.yaw = yaw;   // the world level turns the office to face its street
   { const c = Math.cos(yaw), sn = Math.sin(yaw), nxr = rx.map((v, k) => c * v + sn * rz[k]), nzr = rx.map((v, k) => -sn * v + c * rz[k]); rx = nxr; rz = nzr; }
   place();
   const step = Math.max(1, Math.floor(n / 40000)), sx = [], sy = [], sz = [];
@@ -3224,10 +3424,12 @@ function rebuildScan() {
     if (nb2 >= 2) solid[id] = 1;
   }
   world.vox = { cs, nx, ny, nz, ox: -hx, oy: 0, oz: -hz, solid, jMin };
-  addCollider(-hx - 2, -2, -hz - 2, hx + 2, 0, hz + 2, true); addCollider(-hx - 2, H, -hz - 2, hx + 2, H + 2, hz + 2, true);
-  addCollider(-hx - 2, 0, hz, hx + 2, H, hz + 2, true); addCollider(-hx - 2, 0, -hz - 2, hx + 2, H, -hz, true);
-  addCollider(-hx - 2, 0, -hz, -hx, H, hz, true); addCollider(hx, 0, -hz, hx + 2, H, hz, true);
-  buildNav();
+  if (!scan.monde) {                               // a scan alone is a closed box; in the world level the city holds the craft
+    addCollider(-hx - 2, -2, -hz - 2, hx + 2, 0, hz + 2, true); addCollider(-hx - 2, H, -hz - 2, hx + 2, H + 2, hz + 2, true);
+    addCollider(-hx - 2, 0, hz, hx + 2, H, hz + 2, true); addCollider(-hx - 2, 0, -hz - 2, hx + 2, H, -hz, true);
+    addCollider(-hx - 2, 0, -hz, -hx, H, hz, true); addCollider(hx, 0, -hz, hx + 2, H, hz, true);
+  }
+  scan.H = H; scan.ceilY = yhi - floorY; buildNav();
   if (fc) scan.tint = '#' + new THREE.Color().setRGB(fr / fc / 255, fg / fc / 255, fb / fc / 255, THREE.SRGBColorSpace).getHexString();
 
   // keep to what the scan really saw: floor cells with no floor evidence nearby are unknown ground, closed to the dog and to gates
@@ -3307,7 +3509,8 @@ function rebuildScan() {
   world.courses = { air: airGates, ground: airGates.map((g) => ({ pos: [g.pos[0], 0.4, g.pos[2]], yaw: g.yaw, r: 0.4 })) };       // same spots at floor level for the car
   setGates(isCar() ? world.courses.ground : world.courses.air);
   applyFloorMode(); syncPieces();
-  $('scanbar').hidden = false;
+  $('scanbar').hidden = !!scan.monde;
+  if (scan.monde) attachMonde();
 }
 function applyFloorMode() {
   const mode = FLOOR_MODES[scan.floorMode], b = world.bounds, w = b.max.x - b.min.x, d = b.max.z - b.min.z;
@@ -3316,12 +3519,15 @@ function applyFloorMode() {
   const blobs = world.isScan && mode === 'scan seul'; dog.parts.blob.visible = blobs; droneBlob.visible = blobs;
   if (!world.isScan || mode === 'scan seul') return;
   const mat = mode === 'ombres' ? new THREE.ShadowMaterial({ opacity: 0.36 }) : surfaceMaterial(mode, scan.tint, w, d);
-  const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
+  let geo = new THREE.PlaneGeometry(w, d);
+  if (scan.monde) { const sh = new THREE.Shape(mondeOfficePoly(0).map(([x, z]) => new THREE.Vector2(x, -z))); geo = new THREE.ShapeGeometry(sh);
+    const P = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < P.count; i++) uv.setXY(i, (P.getX(i) - b.min.x) / w, (P.getY(i) + b.max.z) / d); }   // only the office floor, the street has its own
+  const plane = new THREE.Mesh(geo, mat);
   plane.rotation.x = -Math.PI / 2; plane.position.y = mode === 'ombres' ? 0.02 : 0.035; plane.receiveShadow = true; plane.renderOrder = 10; plane.userData.noAO = true;
   scene.add(plane); scan.plane = plane;
 }
 function leaveScan() {
-  clearPieces();
+  clearPieces(); if (world.monde) leaveCity(); scan.monde = false; scan.forceYaw = null;
   if (scan.mesh) { scene.remove(scan.mesh); scan.mesh.dispose?.(); scan.mesh = null; }
   if (scan.plane) { scene.remove(scan.plane); scan.plane.geometry.dispose(); scan.plane = null; }
   dog.parts.blob.visible = false; droneBlob.visible = false; world.isScan = false;
@@ -3330,6 +3536,7 @@ function leaveScan() {
 }
 const LEDE = {
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
+  monde: "Le bureau scanné, posé à sa vraie place au 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir (les barreaux ont été sciés), la rue, les toits, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
   marseille: "Le quartier du bureau, reconstruit depuis les données ouvertes de l'IGN : relief et toits au LiDAR à 50\u00a0cm, photo aérienne à 20\u00a0cm, 2\u00a0395 immeubles sur 640\u00a0m de côté, avec lampadaires, voitures garées, et le Kiosque de la place Félix-Baret à sa vraie mesure. Les façades viennent de la bibliothèque : vues du ciel, elles sont inconnues. Tout est à l'échelle 1:4. Douze portes entre la rue d'Italie et la rue de Rome ; pas de chien dehors.",
 };
 /* Levels in the menu: the two built-in ones, then the scans loaded most recently. The scans are kept in the browser
@@ -3362,16 +3569,17 @@ async function recentsAdd(file) {
   try { const db = await scanDb(), st = db.transaction('scans', 'readwrite').objectStore('scans'); st.put({ name: file.name, blob: file, time: Date.now() }); for (const e of dropped) st.delete(e.name); } catch { /* kept for this session only */ }
 }
 function syncLevelUi() {
-  const lvl = world.city ? 'marseille' : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+  const lvl = world.monde ? 'monde' : world.city ? 'marseille' : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
   sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"));
+  if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
-  if (world.isScan && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
+  if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city; $('credits').hidden = !world.city;
+  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city;
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
-  if (lvl) { $('kicker').textContent = lvl === 'bureau' ? 'Prototype · niveau « Bureau test »' : "Prototype · niveau « Marseille, rue d'Italie »"; $('lede').textContent = LEDE[lvl]; }
+  if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
 function backToOffice() {
   recClear(); buildRoom(LEVEL_BUREAU); syncFx(); syncLevelUi();
@@ -3386,7 +3594,7 @@ async function restoreLevel() {
   if (!want || want === 'bureau' || failed || game.state === 'play') return;
   store.set('drone-bureau-niveau-essai', want);
   try {
-    if (want === 'marseille') await setLevel('marseille');
+    if (want === 'marseille' || want === 'monde') await setLevel(want);
     else if (want.startsWith('lvl:')) { const i = bundled.list.findIndex((e) => e.file === want.slice(4)); if (i >= 0) await loadBundled(i); }
     else if (want.startsWith('scan:')) { const r = recents.list.find((e) => e.name === want.slice(5)); if (r) await loadScanFile(r.file); }
   } finally { store.set('drone-bureau-niveau-essai', ''); }
@@ -3394,8 +3602,14 @@ async function restoreLevel() {
 let levelBusy = false;
 async function setLevel(id) {
   if (levelBusy || game.state === 'play') return;
-  if (id === 'marseille') {
-    if (world.city) return;
+  if (id === 'monde') {
+    if (world.monde) return;
+    levelBusy = true; scanStatus('Chargement du Carton dans Marseille…');
+    try { await new Promise((r) => setTimeout(r, 30)); await enterMonde(); syncLevelUi(); }
+    catch (e) { console.error(e); scanStatus(`Le niveau Le Carton → Marseille n'a pas pu être chargé (${e.message}).`); if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
+    levelBusy = false;
+  } else if (id === 'marseille') {
+    if (world.city && !world.monde) return;
     levelBusy = true; scanStatus('Chargement de Marseille…');
     try { await new Promise((r) => setTimeout(r, 30)); await enterCity(); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
@@ -3439,7 +3653,7 @@ function openMenu(kind) {
   unlockMouse(); renderKeys(); $('btn-replay').hidden = !hasReplay(); $('replay').hidden = true;
   $('menu').hidden = false; $('touch').hidden = true; setMotorSound(0, 0);
   $('osd').hidden = true;
-  $('scanbar').hidden = !world.isScan || kind === 'pause'; $('add-label').hidden = !world.isScan || kind === 'pause';
+  $('scanbar').hidden = !world.isScan || world.monde || kind === 'pause'; $('add-label').hidden = !world.isScan || world.monde || kind === 'pause';
   $('btn-play').textContent = kind === 'pause' ? 'Reprendre' : kind === 'finished' ? 'Rejouer' : 'Décoller';
   $('btn-restart').hidden = kind !== 'pause';
   const res = $('result'), best = loadBest(), medal = $('res-medal');
@@ -3682,7 +3896,7 @@ function updateHud(dt) {
 const STEP = 1 / 120; let last = performance.now(), acc = 0;
 function tick(h) {
   updateDrone(h); checkGate(); updateCannon(h); if (game.state !== 'play') return;
-  if (!world.city) updateDog(h); recTick(h);
+  if (!world.city || world.monde) updateDog(h); recTick(h);
   if (!game.running && !drone.landed && world.gates.length) game.running = true;
   if (game.running) game.time += h;
 }
