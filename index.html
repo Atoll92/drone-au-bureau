@@ -376,7 +376,7 @@ label.btn{position:relative;cursor:pointer}
 
   <button type="button" class="toggle" id="btn-dog" aria-pressed="false">Chien : il se réveille et vous chasse</button>
   <button type="button" class="toggle" id="btn-combat" aria-pressed="false">Combat : désactivé</button>
-  <button type="button" class="toggle" id="btn-amb" hidden title="L en jeu">Ambiance : Heure dorée</button>
+  <button type="button" class="toggle" id="btn-amb" aria-pressed="true" hidden title="Heure et météo tirées au hasard à chaque vol ; L en jeu pour en changer. Désactivée : rendu plus léger">Ambiance : aléatoire</button>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
 
   <dl class="keys" id="keys"></dl>
@@ -2011,7 +2011,7 @@ function setQuality(q, manual) {
   if (fx.composer) { fx.composer.dispose(); fx.composer = null; }
   if (Q.post) {
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
-    fx.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.max(2, sz.x), Math.max(2, sz.y), { type: THREE.HalfFloatType, samples: Q.samples, depthTexture: new THREE.DepthTexture(Math.max(2, sz.x), Math.max(2, sz.y)) }));
+    fx.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(Math.max(2, sz.x), Math.max(2, sz.y), { type: THREE.HalfFloatType, samples: Q.samples, ...(settings.weather ? { depthTexture: new THREE.DepthTexture(Math.max(2, sz.x), Math.max(2, sz.y)) } : {}) }));      // the haze needs the depth of the frame; without ambiances, nothing extra is kept
     for (const p of [fx.render, amb.pass, fx.gtao, fx.bloom, fx.out, fx.lens]) fx.composer.addPass(p);      // the haze reads the depth of the frame, so it comes straight after it
   }
   syncFx(); resize(); fx.acc = 0; fx.frames = 0; if (amb.on && world.city) applyAmbiance(false);
@@ -2969,7 +2969,7 @@ async function enterCity(which = 'marseille') {
   world.courses = { air: D.head.air.map((g) => gate(g, 0.5)), ground: D.head.car.map((g) => gate(g, 0.45, 0.45)) };
   const list = isCar() ? world.courses.ground : world.courses.air; setGates(list);
   world.spawn.yaw = Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1]));
-  amb.envAt = null; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
+  amb.envAt = null; amb.id = rollAmbiance(); amb.played = false; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
 }
 function leaveCity() {
   if (!world.city) return;
@@ -3602,7 +3602,7 @@ function attachMonde() {
   world.courses.air = list; setGates(isCar() ? world.courses.ground : world.courses.air);
   if (list[0]) world.spawn.yaw = Math.atan2(-(list[0].pos[0] - world.spawn.pos.x), -(list[0].pos[2] - world.spawn.pos.z));
   city.mondeView = { win: winC, n: nW };
-  amb.envAt = SF.clone().addScaledVector(sn, 4).setY(cityGround(SF.x + sn.x * 4, SF.z + sn.z * 4) + 2.5); applyAmbiance(); citySun(Fw.x, 2, Fw.z);
+  amb.envAt = SF.clone().addScaledVector(sn, 4).setY(cityGround(SF.x + sn.x * 4, SF.z + sn.z * 4) + 2.5); amb.id = rollAmbiance(); amb.played = false; applyAmbiance(); citySun(Fw.x, 2, Fw.z);
 }
 
 /* An opaque shell just behind the scanned walls and ceiling: a phone scan is a haze, and with a street behind it the walls
@@ -4054,6 +4054,8 @@ function syncTrott(dt) {
    the grade of the picture and the sounds of the place. Marseille first: the default is the golden hour, the sun low over the harbour mouth.
    Heights and distances below are metres; they are divided by the level's scale when applied. */
 const AMBIANCES = {
+  base: { name: 'Sans météo', plain: true, sun: null, sunCol: 0xfff1dc, sunInt: 4.6, hemi: [0xdfe6f2, 0x9a8f82, 0.8], zenith: [0.11, 0.30, 0.74], horizon: [0.60, 0.74, 0.93], fog: { col: [0.5, 0.62, 0.8], vis: 9000, low: 0, fall: 120 }, scatter: 0, rays: 0,
+    cloud: [0, [1, 1, 1], [0.6, 0.7, 0.8], 0], stars: 0, exposure: 1.2, bloom: 0.14, env: 0.55, grade: { hi: [1.04, 1.0, 0.95], lo: [-0.012, 0.002, 0.026], sat: 1, con: 0.14 }, wet: 0, rain: 0, wind: 0.2, night: 0, glow: 0.22, sound: {} },
   aube: { name: 'Aube', sun: [96, 7], sunCol: 0xffb48a, sunInt: 2.6, hemi: [0xbfc8e6, 0x8f7f80, 0.75], zenith: [0.20, 0.36, 0.70], horizon: [0.98, 0.72, 0.62], fog: { col: [0.86, 0.72, 0.70], vis: 4200, low: 0.8, fall: 22 }, scatter: 1.3, rays: 0.5,
     cloud: [0.38, [1.0, 0.80, 0.72], [0.50, 0.46, 0.60], 0.006], stars: 0.0, exposure: 1.18, bloom: 0.2, env: 0.5, grade: { hi: [1.05, 0.98, 0.94], lo: [0.0, 0.004, 0.03], sat: 0.96, con: 0.12 }, wet: 0.25, rain: 0, wind: 0.15, night: 0.12, glow: 0.2, sound: { wind: 0.02, gulls: 1 } },
   jour: { name: 'Plein jour', sun: null, sunCol: 0xfff1dc, sunInt: 4.6, hemi: [0xdfe6f2, 0x9a8f82, 0.8], zenith: [0.11, 0.30, 0.74], horizon: [0.60, 0.74, 0.93], fog: { col: [0.56, 0.68, 0.86], vis: 9000, low: 0.25, fall: 120 }, scatter: 0.35, rays: 0.12,
@@ -4067,10 +4069,10 @@ const AMBIANCES = {
   nuit: { name: 'Nuit', sun: [148, 38], sunCol: 0x9db4ff, sunInt: 0.95, hemi: [0x4a5c9a, 0x7a5236, 0.95], zenith: [0.006, 0.012, 0.04], horizon: [0.05, 0.065, 0.14], fog: { col: [0.05, 0.06, 0.12], vis: 6000, low: 0.4, fall: 50 }, scatter: 0.25, rays: 0,
     cloud: [0.2, [0.12, 0.14, 0.24], [0.02, 0.025, 0.06], 0.004], stars: 1, exposure: 1.22, bloom: 0.5, env: 0.6, grade: { hi: [1.0, 0.99, 1.02], lo: [-0.004, 0.004, 0.03], sat: 1.0, con: 0.14 }, wet: 0.15, rain: 0, wind: 0.2, night: 1, glow: 0.06, sound: { crickets: 0.5 } },
 };
-const AMB_ORDER = ['doree', 'jour', 'mistral', 'aube', 'orage', 'nuit'];
+const AMB_ORDER = ['doree', 'jour', 'mistral', 'aube', 'orage', 'nuit'], AMB_ODDS = { doree: 3, jour: 2, mistral: 2, aube: 1.5, orage: 1.5, nuit: 1.5 };
 const amb = { id: 'doree', uni: { uTime: { value: 0 }, uWet: { value: 0 }, uNight: { value: 0 }, uWind: { value: 0.3 }, uWindDir: { value: new THREE.Vector2(0.55, 0.83) }, uFlash: { value: 0 } },
   sky: null, pass: null, rain: null, dust: null, gulls: null, flash: 0, nextFlash: 8, thunder: 0, audio: null, gullT: 4, on: false, night: [] };
-{ const s = store.get('drone-bureau-ambiance'); if (s && AMBIANCES[s]) amb.id = s; }
+settings.weather = store.get('drone-bureau-meteo') !== 'non'; if (!settings.weather) amb.id = 'base';
 
 /* ---- sky: gradient, sun and its glow, clouds that drift, stars and a moon */
 function ambSkyMaterial() {
@@ -4081,7 +4083,7 @@ function ambSkyMaterial() {
     fragmentShader: `varying vec3 vD; uniform vec3 uSun, uSunCol, uZenith, uHorizon, uCloudCol, uCloudShade; uniform float uCloud, uCloudSpeed, uStars, uDisc, uTime, uFlash;
       float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }
-      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 9.0); a *= 0.5; } return s; }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vn(p); p = p * 2.03 + vec2(17.0, 9.0); a *= 0.5; } return s * 1.04; }
       void main(){ vec3 d = normalize(vD); float h = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
         vec3 c = mix(uHorizon, uZenith, pow(h, 0.5));
         c += uSunCol * pow(s, 5.0) * 0.22 * (1.0 - h) * uDisc;                                 // the horizon warms towards the sun
@@ -4092,7 +4094,7 @@ function ambSkyMaterial() {
         }
         c += uSunCol * (pow(s, 900.0) * 30.0 + pow(s, 40.0) * 0.5 + pow(s, 6.0) * 0.16) * uDisc;
         if (uCloud > 0.01 && d.y > 0.0) {
-          vec2 p = d.xz / (d.y + 0.13) * 1.5 + uTime * uCloudSpeed * vec2(0.9, 0.35); float n = fbm(p) * 0.72 + fbm(p * 2.7 + 3.1) * 0.28, t = mix(0.74, 0.2, uCloud);
+          vec2 p = d.xz / (d.y + 0.13) * 1.5 + uTime * uCloudSpeed * vec2(0.9, 0.35); float n = fbm(p) * 0.72 + vn(p * 5.3 + 3.1) * 0.19 + vn(p * 11.0 + 7.0) * 0.09, t = mix(0.74, 0.2, uCloud);
           float dens = smoothstep(t, t + 0.2, n) * smoothstep(0.0, 0.11, d.y), thick = smoothstep(t + 0.06, t + 0.42, n);
           vec3 cc = mix(uCloudCol, uCloudShade, thick) + uSunCol * pow(s, 9.0) * (1.0 - thick) * 0.7 * uDisc + vec3(0.9, 0.93, 1.0) * uFlash * (0.5 + n);
           c = mix(c, cc, dens);
@@ -4109,13 +4111,13 @@ function ambSkyMaterial() {
 const AtmoShader = {
   uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uViewInv: { value: new THREE.Matrix4() }, uCam: { value: new V3() }, uSunDir: { value: new V3(0, 1, 0) },
     uFogCol: { value: new V3(0.5, 0.6, 0.8) }, uSunCol: { value: new V3(1, 0.9, 0.8) }, uDensity: { value: 0.001 }, uFall: { value: 0.1 }, uBase: { value: 0 }, uLow: { value: 0.3 }, uScatter: { value: 0.5 }, uRays: { value: 0 },
-    uSunUv: { value: new THREE.Vector2(0.5, 0.5) }, uSunVis: { value: 0 }, uAspect: { value: 1 }, uTime: amb.uni.uTime, uSkyDist: { value: 4300 } },
+    uSunUv: { value: new THREE.Vector2(0.5, 0.5) }, uSunVis: { value: 0 }, uAspect: { value: 1 }, uTime: amb.uni.uTime, uSkyDist: { value: 4300 }, uSkyZ: { value: 0.99999 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `precision highp float;
-    uniform sampler2D tDiffuse, tDepth; uniform mat4 uProjInv, uViewInv; uniform vec3 uCam, uSunDir, uFogCol, uSunCol; uniform float uDensity, uFall, uBase, uLow, uScatter, uRays, uSunVis, uAspect, uTime, uSkyDist; uniform vec2 uSunUv; varying vec2 vUv;
+    uniform sampler2D tDiffuse, tDepth; uniform mat4 uProjInv, uViewInv; uniform vec3 uCam, uSunDir, uFogCol, uSunCol; uniform float uDensity, uFall, uBase, uLow, uScatter, uRays, uSunVis, uAspect, uTime, uSkyDist, uSkyZ; uniform vec2 uSunUv; varying vec2 vUv;
     float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     vec3 worldAt(vec2 uv, float z){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); v /= v.w; return (uViewInv * v).xyz; }
-    float open(vec2 uv){ if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.6; float z = texture2D(tDepth, uv).x; return step(uSkyDist, distance(worldAt(uv, z), uCam)); }
+    float open(vec2 uv){ return step(uSkyZ, texture2D(tDepth, clamp(uv, 0.0, 1.0)).x); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv); float z = texture2D(tDepth, vUv).x; vec3 ray = worldAt(vUv, z) - uCam; float dist = length(ray); vec3 dir = ray / max(dist, 1e-4);
       float sky = step(uSkyDist, dist), s = max(dot(dir, uSunDir), 0.0);
@@ -4125,7 +4127,7 @@ const AtmoShader = {
       vec3 fc = uFogCol + uSunCol * (pow(s, 7.0) * uScatter * 0.5 + pow(s, 2.0) * uScatter * 0.08);
       vec3 col = mix(c.rgb, fc, clamp(fog, 0.0, 1.0));
       if (uRays > 0.001 && uSunVis > 0.001) {                                                    // march towards the sun on screen: lit where the sky shows, dark behind roofs
-        vec2 d = uSunUv - vUv; float L = length(d * vec2(uAspect, 1.0)); const int N = 14; vec2 st = d / float(N) * min(1.0, 0.55 / max(L, 1e-3));
+        vec2 d = uSunUv - vUv; float L = length(d * vec2(uAspect, 1.0)); const int N = 8; vec2 st = d / float(N) * min(1.0, 0.55 / max(L, 1e-3));
         float acc = 0.0, j = hash(vUv * vec2(917.0, 613.0) + fract(uTime)); vec2 p = vUv + st * j;
         for (int i = 0; i < N; i++) { acc += open(p) * (1.0 - float(i) / float(N)); p += st; }
         acc /= float(N) * 0.5;
@@ -4230,7 +4232,8 @@ function applyAmbiance(recapture = true) {
   lights.sun.color.set(P.sunCol); lights.sun.intensity = P.sunInt; lights.sun.castShadow = true; lights.hemi.color.set(P.hemi[0]); lights.hemi.groundColor.set(P.hemi[1]); lights.hemi.intensity = P.hemi[2]; amb.hemi = P.hemi[2];
   renderer.toneMappingExposure = P.exposure; U.uWet.value = P.wet; U.uNight.value = P.night; U.uWind.value = P.wind;
   const fogC = new THREE.Color().setRGB(P.fog.col[0], P.fog.col[1], P.fog.col[2]), dens = 3 / P.fog.vis * S;              // visibility: where three quarters and more of the light is haze
-  scene.background.copy(fogC); scene.fog = fx.composer ? null : new THREE.FogExp2(fogC, dens * (1 + P.fog.low * 2));
+  const hazePass = !!fx.composer && !P.plain; amb.usePass = hazePass;
+  scene.background.copy(fogC); scene.fog = hazePass ? null : new THREE.FogExp2(fogC, P.plain ? 0.0032 * 320 / Math.max(320, city.data ? city.data.head.half : 320) * (S / 4) : dens * (1 + P.fog.low * 2));
   if (amb.sky) { const u = amb.sky.uniforms; u.uSun.value.copy(city.toSun); u.uSunCol.value.set(P.sunCol); u.uZenith.value.fromArray(P.zenith); u.uHorizon.value.fromArray(P.horizon); u.uCloud.value = P.cloud[0]; u.uCloudCol.value.fromArray(P.cloud[1]); u.uCloudShade.value.fromArray(P.cloud[2]); u.uCloudSpeed.value = P.cloud[3] * 4; u.uStars.value = P.stars; u.uDisc.value = P.storm ? 0.05 : P.stars ? 0.0 : 1; }
   if (amb.pass) { const u = amb.pass.uniforms; u.uSunDir.value.copy(city.toSun); u.uFogCol.value.fromArray(P.fog.col); { const sc = new THREE.Color(P.sunCol); u.uSunCol.value.set(sc.r, sc.g, sc.b).multiplyScalar(P.stars ? 0.25 : 1); } u.uDensity.value = dens; u.uFall.value = S / P.fog.fall; u.uLow.value = P.fog.low; u.uScatter.value = P.scatter; u.uRays.value = P.rays;
     u.uBase.value = (city.col ? city.col.gmin : 0) + city.off.y; u.uSkyDist.value = 4300; }
@@ -4240,7 +4243,7 @@ function applyAmbiance(recapture = true) {
   for (const n of amb.night) n.mat[n.key] = lerp(n.day, n.night, P.night);
   for (const m of city.photoMesh || []) if (m) m.material.emissiveIntensity = P.glow;
   if (fx.lens) { const u = fx.lens.uniforms; u.uHi.value.fromArray(P.grade.hi); u.uLo.value.fromArray(P.grade.lo); u.uSat.value = P.grade.sat; u.uCon.value = P.grade.con; }
-  syncFx(); const b = $('btn-amb'); if (b) b.textContent = `Ambiance : ${P.name}`;
+  syncFx(); ambLabel();
   if (recapture && city.built) { const c = game.state === 'play' || game.state === 'paused' ? drone.pos : world.spawn.pos; citySun(c.x, c.y, c.z); captureCityEnv(amb.envAt || (game.state === 'play' || game.state === 'paused' ? c.clone().setY(c.y + 1.5) : undefined)); scene.environmentIntensity = P.env; }
 }
 function ambianceOff() {
@@ -4249,20 +4252,29 @@ function ambianceOff() {
   if (amb.audio && audio.ctx) for (const g of Object.values(amb.audio)) g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.2);
   syncFx();
 }
+function ambLabel() { const b = $('btn-amb'); if (b) { b.textContent = settings.weather ? `Ambiance : aléatoire (${AMBIANCES[amb.id].name})` : 'Ambiance : désactivée (plus fluide)'; b.setAttribute('aria-pressed', String(!!settings.weather)); } }
 function setAmbiance(id, announce) {
-  if (!AMBIANCES[id]) return; amb.id = id; store.set('drone-bureau-ambiance', id);
-  if (world.city) { applyAmbiance(); if (announce && game.state === 'play') toast(`Ambiance : ${AMBIANCES[id].name}`); } else { const b = $('btn-amb'); if (b) b.textContent = `Ambiance : ${AMBIANCES[id].name}`; }
+  if (!AMBIANCES[id]) return; amb.id = id; amb.played = false;
+  if (world.city) { applyAmbiance(); if (announce && game.state === 'play') toast(`Ambiance : ${AMBIANCES[id].name}`); } else ambLabel();
 }
-function nextAmbiance(announce) { setAmbiance(AMB_ORDER[(AMB_ORDER.indexOf(amb.id) + 1) % AMB_ORDER.length], announce); }
+function nextAmbiance(announce) { if (!settings.weather) { if (announce) toast('Ambiances désactivées (menu)'); return; } setAmbiance(AMB_ORDER[(AMB_ORDER.indexOf(amb.id) + 1) % AMB_ORDER.length], announce); }
+/* With the weather option on, the hour and the weather are drawn at random: on entering a level, and again for each new flight. */
+function rollAmbiance() {
+  if (!settings.weather) return 'base';
+  let tot = 0; for (const k of AMB_ORDER) if (k !== amb.id) tot += AMB_ODDS[k]; let r = Math.random() * tot;
+  for (const k of AMB_ORDER) if (k !== amb.id && (r -= AMB_ODDS[k]) <= 0) return k; return 'doree';
+}
+function setWeather(on) { settings.weather = on; store.set('drone-bureau-meteo', on ? 'oui' : 'non'); amb.id = on ? rollAmbiance() : 'base'; amb.played = false; setQuality(fx.quality); if (world.city) applyAmbiance(); else ambLabel(); }
 
 /* ---- every frame: time, the pass's camera, weather that follows the eye, lightning, sounds */
 const _as = new V3();
 function updateAmbiance(dt, now) {
   const U = amb.uni; U.uTime.value = now * 0.001 % 3600; const P = AMBIANCES[amb.id], active = amb.on && world.city;
   if (amb.pass) {
-    amb.pass.enabled = !!active && !!fx.composer && !(world.monde && camera.position.y < city.off.y - 0.5);      // inside the scanned office the picture is a photograph: no haze over it
+    amb.pass.enabled = !!active && !!amb.usePass && !!fx.composer && !!fx.composer.readBuffer.depthTexture && !(world.monde && camera.position.y < city.off.y - 0.5);      // inside the scanned office the picture is a photograph: no haze over it
     if (amb.pass.enabled) { const u = amb.pass.uniforms; u.uProjInv.value.copy(camera.projectionMatrixInverse); u.uViewInv.value.copy(camera.matrixWorld); u.uCam.value.copy(camera.position); u.uAspect.value = camera.aspect;
       _as.copy(camera.position).addScaledVector(city.toSun, 1000).project(camera); const front = _as.z < 1 ? 1 : 0; u.uSunUv.value.set(_as.x * 0.5 + 0.5, _as.y * 0.5 + 0.5);
+      u.uSkyZ.value = (camera.far + camera.near - 2 * camera.near * camera.far / 4300) / (camera.far - camera.near) * 0.5 + 0.5;          // the depth value beyond which a pixel is sky
       u.uSunVis.value = damp(u.uSunVis.value, front * clamp(1.6 - Math.max(Math.abs(_as.x), Math.abs(_as.y)) * 0.8, 0, 1), 6, dt); }
   }
   if (amb.rain) { const inside = world.monde && game.state === 'play' && drone.pos.y < city.off.y - 1; amb.rain.visible = !!active && P.rain > 0 && !inside; amb.dust.visible = !!active && !!P.dust && !inside; amb.rain.material.uniforms.uCamP.value.copy(camera.position); amb.dust.material.uniforms.uCamP.value.copy(camera.position); }
@@ -4582,7 +4594,7 @@ function syncLevelUi() {
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-amb').hidden = !world.city; $('btn-amb').textContent = `Ambiance : ${AMBIANCES[amb.id].name}`;
+  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
@@ -4646,6 +4658,7 @@ function startHint() {
   return ['Gaz !', 'Passez la porte orange'];
 }
 function startGame() {
+  if (world.city && settings.weather && amb.played) setAmbiance(rollAmbiance()); amb.played = true;      // a new flight, another sky
   showCraft(); resetRun(); recStart(); game.state = 'play';
   $('menu').hidden = true; $('osd').hidden = false; $('touch').hidden = !touchAxes.active; labelSticks();
   initAudio(); if (usesMouse()) lockMouse(); canvas.focus?.();
@@ -4748,7 +4761,7 @@ function renderKeys() {
     ['Z / S', 'Gaz : monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Incliner : avancer, reculer, glisser'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
   ];
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut, dérapage (maintenue en virage), figure en l\'air'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
-  if (world.city) rows.push(['L', 'Ambiance suivante : heure dorée, plein jour, mistral, aube, orage, nuit']);
+  if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
   const el = $('keys'); el.textContent = '';
   const group = (title, list) => { const g = document.createElement('div'); g.className = 'grp'; g.textContent = title; el.appendChild(g); for (const [k, v] of list) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; el.append(dt, dd); } };
@@ -4962,7 +4975,7 @@ $('btn-inv').addEventListener('click', () => { settings.planeUpClimbs = !setting
 $('btn-dog').addEventListener('click', () => setDogAsleep(!settings.dogAsleep));
 $('btn-combat').addEventListener('click', () => setCombat(!settings.combat));
 $('btn-street').addEventListener('click', () => setStreetNames(!settings.streetNames));
-$('btn-amb').addEventListener('click', () => nextAmbiance(false));
+$('btn-amb').addEventListener('click', () => setWeather(!settings.weather));
 document.querySelector('.osd-btns').addEventListener('click', (e) => e.target.blur?.());   // keep Space for the throttle
 $('mode-assist').addEventListener('click', () => setMode('assist'));
 $('mode-manual').addEventListener('click', () => setMode('manual'));
