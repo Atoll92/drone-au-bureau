@@ -2564,7 +2564,7 @@ function buildCity(D, opt = {}) {
     for (let k = clamp(Math.floor((z0b + hg) / CELL), 0, gw - 1); k <= clamp(Math.floor((z1 + hg) / CELL), 0, gw - 1); k++) for (let j = clamp(Math.floor((x0 + hg) / CELL), 0, gw - 1); j <= clamp(Math.floor((x1 + hg) / CELL), 0, gw - 1); j++) buckets[k * gw + j].push(i);
   });
   let gmin = 1e9; for (let i = 0; i < n * n; i++) if (gnd[i] < gmin) gmin = gnd[i];
-  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null };
+  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null };
   city.built = true; city.key = opt.key || 'S' + S;
 }
 const _treeGreen = new THREE.Color(0x3d5a2c);
@@ -2573,8 +2573,12 @@ const CAR_COLORS = [0xe9e9e6, 0xd8d9db, 0x1c1d20, 0x5a5e64, 0x9aa0a6, 0x7a1d1d, 
 /* ---- collision: terrain, wall rectangles, roofs, tree crowns */
 function cityCell(x, z) { const C = city.col, c = Math.floor((x + C.hg) / C.cg), r = Math.floor((z + C.hg) / C.cg); return c < 0 || r < 0 || c >= C.n || r >= C.n ? -1 : r * C.n + c; }
 /* World coordinates in, world coordinates out: the city may sit at an offset (world level), its grids stay in its own frame. */
-function citySurf(x, z) { const C = city.col, o = city.off; x -= o.x; z -= o.z; const i = cityCell(x, z), g = C.groundAt(x, z); return (i >= 0 && C.ids[i] ? Math.max(g, C.roof[i]) : g) + o.y; }
-function cityGround(x, z) { return city.col.groundAt(x - city.off.x, z - city.off.z) + city.off.y; }
+function citySurf(x, z) { const C = city.col, o = city.off; x -= o.x; z -= o.z; const i = cityCell(x, z), g = C.groundAt(x, z), f = C.flr && i >= 0 ? C.flr[i] : NaN;
+  return (f === f ? Math.max(g, f) : i >= 0 && C.ids[i] ? Math.max(g, C.roof[i]) : g) + o.y; }
+function cityGround(x, z) {                                              // inside the scanned office (world level) the ground is its floor
+  const C = city.col, lx = x - city.off.x, lz = z - city.off.z, g = C.groundAt(lx, lz);
+  if (C.flr) { const i = cityCell(lx, lz), f = i >= 0 ? C.flr[i] : NaN; if (f === f) return Math.max(g, f) + city.off.y; }
+  return g + city.off.y; }
 function citySlope(x, z, out) { const C = city.col, e = C.cg; x -= city.off.x; z -= city.off.z; return out.set(C.groundAt(x - e, z) - C.groundAt(x + e, z), 2 * e, C.groundAt(x, z - e) - C.groundAt(x, z + e)).normalize(); }
 const _cn = new V3();
 function cityCollide(p, r, onHit) {
@@ -2591,7 +2595,9 @@ function cityCollide(p, r, onHit) {
   }
   const i = cityCell(p.x, p.z);
   if (i >= 0 && C.ids[i]) { const ry = C.roof[i]; if (p.y - r < ry && p.y > ry - 0.4) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); } }
-  else if (i >= 0 && C.ceil) { const ry = C.ceil[i]; if (ry === ry && p.y - r < ry && p.y > ry - 0.05) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); } }   // roofs over the scanned office: hard from above only
+  else if (i >= 0 && C.ceil) {                                            // over the scanned office: its roof and its floor, both hard from above only
+    const ry = C.ceil[i]; if (ry === ry && p.y - r < ry && p.y > ry - 0.05) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); }
+    const fy = C.flr[i]; if (fy === fy && p.y - r < fy && p.y > fy - 0.3) { p.y = fy + r; onHit(_cn.set(0, 1, 0)); } }
   const gy = C.groundAt(p.x, p.z);
   if (p.y - r < gy) { p.y = gy + r; p.add(o); onHit(citySlope(p.x, p.z, _cn)); return; }
   p.add(o);
@@ -3144,6 +3150,7 @@ const MONDE = {
   parts: [[-2.55, 1.1, 8.4, -3.9], [2.9, -3.8, 8.4, -10.05]],          // the same as two convex blocks, a little inside the walls: city walls in there are left out
   skin: [0.651, 0.592, 0.526],                                         // colour of the scanned walls, for the opaque shell behind them
   yRange: [-1.6, 2.7],
+  bldg: 1008, storey: 2,                                               // the office is on the 2nd floor (deuxième étage) of its building
   facade: { a: [6.68, 10.74], b: [-5.72, -11.26], at: [0, 0] },         // rue d'Italie front of building 1008, and the address point
 };
 function mondeYaw() {                                                    // turn the scan so the window faces out of the facade
@@ -3207,19 +3214,24 @@ function attachMonde() {
   const [ax, az] = M.facade.a, [bx, bz] = M.facade.b, L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
   const t = (M.facade.at[0] - ax) * dx + (M.facade.at[1] - az) * dz, Flx = ax + dx * t, Flz = az + dz * t;
   const wn = M.n, w = M.win, Fw = W(w[0] + wn[0] * M.wall, w[1], w[2] + wn[2] * M.wall), gF = packGround(D, 1, Flx, Flz);
-  const off = new V3(Fw.x - Flx, -0.03 - gF, Fw.z - Flz);                // the pavement just under the office floor
+  // floor height: the storeys the city paints on that facade (ground floor band, then equal upper floors), counted up to the office's
+  const Bh = D.head.buildings[M.bldg], gm = Math.max(packGround(D, 1, ax, az), packGround(D, 1, bx, bz)), Hm = Bh[0] - gm;
+  const gf = Math.min(4.0, Hm * 0.45), est = Math.max(1, Math.round((Hm - gf - 0.45) / 3.25)), nf = Bh[2] && Math.abs(Bh[2] - 1 - est) <= 1 ? Math.max(1, Bh[2] - 1) : est;
+  const lift = gm - gF + gf + (Hm - gf - 0.45) / nf * (M.storey - 1) + 0.12;   // floor slab a hand above the painted storey line
+  const off = new V3(Fw.x - Flx, -lift - gF, Fw.z - Flz);
+  city.mondeLift = lift;
   if (city.key !== 'monde') {
     const loc = (P) => P.map(([x, z]) => [x - off.x, z - off.z]), withC = (c) => ({ ...c, cx: c.poly.reduce((s, p) => s + p[0], 0) / c.poly.length, cz: c.poly.reduce((s, p) => s + p[1], 0) / c.poly.length });
     const h = M.hole, hole = loc([[h.x0 - 0.04, h.z0], [h.x1 + 0.04, h.z0], [h.x1 + 0.04, h.z0 + 1.6], [h.x0 - 0.04, h.z0 + 1.6]].map(([x, z]) => { const v = W(x, 0, z); return [v.x, v.z]; }));
     const yl = (y) => W(0, y, 0).y - off.y;
     const block = ([xa, za, xb, zb]) => loc([[xa, za], [xb, za], [xb, zb], [xa, zb]].map(([x, z]) => { const v = W(x, 0, z); return [v.x, v.z]; }));
-    const cuts = [...M.parts.map((b) => withC({ poly: block(b), y0: -1e4, y1: scan.H + 0.25 - off.y })), withC({ poly: hole, y0: yl(h.y0) - 0.04, y1: yl(h.y1) + 0.04 })];
+    const cuts = [...M.parts.map((b) => withC({ poly: block(b), y0: -0.4 - off.y, y1: scan.H + 0.25 - off.y })), withC({ poly: hole, y0: yl(h.y0) - 0.04, y1: yl(h.y1) + 0.04 })];
     city.mondeHole = { ...cuts[cuts.length - 1] };
-    buildCity(D, { S: 1, cuts, flatten: { poly: loc(mondeOfficePoly(0.4)), y: gF - 0.05 }, key: 'monde' });
-    const C = city.col, P = loc(mondeOfficePoly(0.1)); C.ceil = new Float32Array(C.n * C.n).fill(NaN);
+    buildCity(D, { S: 1, cuts, key: 'monde' });
+    const C = city.col, P = loc(mondeOfficePoly(0.1)); C.ceil = new Float32Array(C.n * C.n).fill(NaN); C.flr = new Float32Array(C.n * C.n).fill(NaN);
     for (let r = 0; r < C.n; r++) for (let c = 0; c < C.n; c++) {                 // roofs above the office are walked on, never felt from below
       const i = r * C.n + c, x = -C.hg + (c + 0.5) * C.cg, z = -C.hg + (r + 0.5) * C.cg;
-      if (C.ids[i] && inPoly(P, x, z)) { C.ceil[i] = C.roof[i]; C.ids[i] = 0; }
+      if (inPoly(P, x, z)) { if (C.ids[i]) C.ceil[i] = C.roof[i]; C.ids[i] = 0; C.flr[i] = -off.y - 0.02; }   // and the office floor holds the craft up
     }
   }
   const C = city.col;
@@ -3242,8 +3254,9 @@ function attachMonde() {
   const free = (p, r) => { for (let k = 0; k < 14; k++) { const a = k * 0.9, e = (k % 3 - 1) * 0.6; if (pointBlocked(p.x + Math.cos(a) * Math.cos(e) * r, p.y + Math.sin(e) * r, p.z + Math.sin(a) * Math.cos(e) * r)) return false; } return !pointBlocked(p.x, p.y, p.z); };
   const lifted = (p, r) => { for (let k = 0; k < 24 && !free(p, r); k++) p.y += 0.5; return p; };
   const street = (sgn) => {
-    const at = (u, v, h, roof) => { const p = Fw.clone().addScaledVector(nW, u).addScaledVector(dW, v * sgn); p.y = (roof ? citySurf(p.x, p.z) : cityGround(p.x, p.z)) + h; return lifted(p, 1.2); };
-    return [at(4, 14, 3), at(4, 34, 6), at(-6, 22, 4, true), at(4, -10, 4)];
+    const at = (u, v, h, roof) => { const p = Fw.clone().addScaledVector(nW, u).addScaledVector(dW, v * sgn); p.y = roof ? citySurf(p.x, p.z) + h : h; return lifted(p, 1.2); };
+    const g0 = -lift;                                                        // the pavement, in world height
+    return [at(4, 12, g0 + 3), at(4, 32, g0 + 6), at(-6, 22, 4, true), at(4, -10, 2.5)];
   };
   const cost = (pts) => pts.reduce((s, p, i) => s + p.y, 0);
   const A = street(1), B = street(-1), S4 = cost(A) <= cost(B) ? A : B;
@@ -3255,7 +3268,7 @@ function attachMonde() {
   world.courses.air = list; setGates(isCar() ? world.courses.ground : world.courses.air);
   if (list[0]) world.spawn.yaw = Math.atan2(-(list[0].pos[0] - world.spawn.pos.x), -(list[0].pos[2] - world.spawn.pos.z));
   city.mondeView = { win: winC, n: nW };
-  citySun(Fw.x, 2, Fw.z); captureCityEnv(Fw.clone().addScaledVector(nW, 4).setY(cityGround(Fw.x, Fw.z) + 2.5)); syncFx();
+  citySun(Fw.x, 2, Fw.z); captureCityEnv(Fw.clone().addScaledVector(nW, 4).setY(2)); syncFx();
 }
 
 /* An opaque shell just behind the scanned walls and ceiling: a phone scan is a haze, and with a street behind it the walls
@@ -3272,7 +3285,8 @@ function mondeSkin(off) {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   const walls = new THREE.Mesh(geo, mat), ceil = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(P.map(([x, z]) => new THREE.Vector2(x, -z)))), mat);
   ceil.rotation.x = -Math.PI / 2; ceil.position.y = H;
-  city.mondeSkin = new THREE.Group(); city.mondeSkin.add(walls, ceil); city.mondeSkin.traverse((o) => { o.userData.noAO = true; }); scene.add(city.mondeSkin);
+  const flr = ceil.clone(); flr.position.y = -0.06;
+  city.mondeSkin = new THREE.Group(); city.mondeSkin.add(walls, ceil, flr); city.mondeSkin.traverse((o) => { o.userData.noAO = true; }); scene.add(city.mondeSkin);
 }
 function mondeSkinClear() { if (city.mondeSkin) { scene.remove(city.mondeSkin); disposeTree(city.mondeSkin); city.mondeSkin = null; } }
 
@@ -3536,7 +3550,7 @@ function leaveScan() {
 }
 const LEDE = {
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
-  monde: "Le bureau scanné, posé à sa vraie place au 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir (les barreaux ont été sciés), la rue, les toits, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
+  monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir (les barreaux ont été sciés), la rue, les toits, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
   marseille: "Le quartier du bureau, reconstruit depuis les données ouvertes de l'IGN : relief et toits au LiDAR à 50\u00a0cm, photo aérienne à 20\u00a0cm, 2\u00a0395 immeubles sur 640\u00a0m de côté, avec lampadaires, voitures garées, et le Kiosque de la place Félix-Baret à sa vraie mesure. Les façades viennent de la bibliothèque : vues du ciel, elles sont inconnues. Tout est à l'échelle 1:4. Douze portes entre la rue d'Italie et la rue de Rome ; pas de chien dehors.",
 };
 /* Levels in the menu: the two built-in ones, then the scans loaded most recently. The scans are kept in the browser
