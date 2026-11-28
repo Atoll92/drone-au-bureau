@@ -245,6 +245,7 @@ label.btn{position:relative;cursor:pointer}
   <div class="corner bl">
     <div class="osd-row" id="osd-dog">Chien · dort</div>
     <div class="osd-row" id="osd-targets" hidden>Cibles 0/4</div>
+    <div class="osd-row" id="osd-street" hidden></div>
   </div>
   <div class="corner br">
     <div class="osd-row" id="osd-mode">Assisté</div>
@@ -327,7 +328,7 @@ label.btn{position:relative;cursor:pointer}
   </div>
   <p id="scan-status" role="status"></p>
   <textarea id="place-out" readonly hidden rows="3" aria-label="Placement des scans ajoutés, à copier"></textarea>
-  <p id="credits" class="credits" hidden>Données cartographiques : © IGN — LiDAR HD, BD ORTHO et BD TOPO, Licence Ouverte 2.0. Voirie et arbres : © les contributeurs d'OpenStreetMap (ODbL). Façades : photos Panoramax (Région Sud – Immergis, Ville de Marseille, Geovelo), Licence Ouverte 2.0.</p>
+  <p id="credits" class="credits" hidden>Données cartographiques : © IGN — LiDAR HD, BD ORTHO et BD TOPO, Licence Ouverte 2.0. Voirie et arbres : © les contributeurs d'OpenStreetMap (ODbL). Adresses : Base Adresse Nationale (Licence Ouverte 2.0). Façades : photos Panoramax (Région Sud – Immergis, Ville de Marseille, Geovelo), Licence Ouverte 2.0.</p>
   <div id="scanbar" hidden>
     <button type="button" id="sc-flip" title="Change l'orientation du scan">Retourner</button>
     <button type="button" id="sc-up" title="Remonte le sol de 3 cm">Sol +</button>
@@ -340,6 +341,7 @@ label.btn{position:relative;cursor:pointer}
 
   <button type="button" class="toggle" id="btn-dog" aria-pressed="false">Chien : il se réveille et vous chasse</button>
   <button type="button" class="toggle" id="btn-combat" aria-pressed="false">Combat : désactivé</button>
+  <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
 
   <dl class="keys" id="keys"></dl>
 
@@ -1139,7 +1141,7 @@ const store = {
 const savedCraft = store.get('drone-bureau-engin');
 const settings = {
   craft: savedCraft === 'plane' || savedCraft === 'car' ? savedCraft : 'quad', mode: 'assist', planeMode: store.get('drone-bureau-avion') === 'mouse' ? 'mouse' : 'keys',
-  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', muted: false, dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui',
+  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', muted: false, dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui', streetNames: store.get('drone-bureau-rues') !== 'non',
 };
 const isPlane = () => settings.craft === 'plane', isCar = () => settings.craft === 'car';
 const viewOf = () => (isPlane() ? settings.camPlane : isCar() ? settings.camCar : settings.cam);
@@ -2219,7 +2221,7 @@ async function loadCityData(which = 'marseille') {
   city.data = city.packs[which] = {
     head, dsm: new Uint16Array(part.dsm.buffer), dtm: new Uint16Array(part.dtm.buffer), ids: new Uint16Array(part.ids.buffer), coords: new Int16Array(part.coords.buffer), flags: part.flags,
     trees: new Float32Array(part.trees.buffer), ctx: new Uint16Array(part.ctx.buffer), ortho: await image(part.ortho), ctxOrtho: await image(part.ctxortho),
-    photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null, paint: null, boats: part.boats ? new Float32Array(part.boats.buffer) : null,
+    photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null, paint: null, boats: part.boats ? new Float32Array(part.boats.buffer) : null, addr: part.addr ? new Int16Array(part.addr.buffer) : null,
   };
   if (part.roadmask) {                                                     // carriageways (R), road paint and kerbs (G), paved public space (B), from OpenStreetMap
     const t = new THREE.Texture(await createImageBitmap(new Blob([part.roadmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
@@ -2698,10 +2700,14 @@ function buildCity(D, opt = {}) {
 
   // ---- street furniture from the road network: lamp posts and parked cars, kept clear of buildings, trees and the courses
   { const roads = Hd.roads || [], lamps = [], cars = [], cell = (x, z) => { const c = Math.floor((x + hg) / cg), r = Math.floor((z + hg) / cg); return c < 1 || r < 1 || c >= n - 1 || r >= n - 1 ? -1 : r * n + c; };
-    const clearAt = (x, z, rad) => { const k = Math.ceil(rad / cg); const i0 = cell(x, z); if (i0 < 0) return false; for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) { const i = i0 + dr * n + dc; if (i < 0 || i >= n * n || ids[i] || roof[i] > -1e8 && ids[i]) return false; } for (let t = 0; t < nt; t++) if (Math.hypot(T[t * 8] / S - x, -T[t * 8 + 1] / S - z) < T[t * 8 + 4] / S + rad) return false; return true; };
+    const tsz = 8 / S, tcell = (x, z) => Math.floor((z + hg) / tsz + 8) * 4096 + Math.floor((x + hg) / tsz + 8), tgrid = new Map();                 // trees by 8 m cell: crowns are at most 5.5 m wide, so the neighbouring cells are enough
+    for (let t = 0; t < nt; t++) { const k = tcell(T[t * 8] / S, -T[t * 8 + 1] / S), L = tgrid.get(k); if (L) L.push(t); else tgrid.set(k, [t]); }
+    const clearAt = (x, z, rad) => { const k = Math.ceil(rad / cg); const i0 = cell(x, z); if (i0 < 0) return false; for (let dr = -k; dr <= k; dr++) for (let dc = -k; dc <= k; dc++) { const i = i0 + dr * n + dc; if (i < 0 || i >= n * n || ids[i] || roof[i] > -1e8 && ids[i]) return false; } const tc = tcell(x, z); for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const L = tgrid.get(tc + dr * 4096 + dc); if (L) for (const t of L) if (Math.hypot(T[t * 8] / S - x, -T[t * 8 + 1] / S - z) < T[t * 8 + 4] / S + rad) return false; } return true; };
     const avoid = [...Hd.car.map((g) => [g[0], g[2]]), ...Hd.air.map((g) => [g[0], g[2]]), Hd.spawn], farFromCourse = (x, z, d) => avoid.every(([ax, az]) => Math.hypot(ax - x, az - z) > d);
-    const ends = []; for (const r of roads) { ends.push(r.pts[0], r.pts[r.pts.length - 1]); }
-    const nearJunction = (x, z, d) => ends.some(([ex, ez]) => Math.hypot(ex - x, ez - z) < d);
+    const pgrid = (sz) => { const m = new Map(), key = (x, z) => Math.floor(z / sz + 2048) * 4096 + Math.floor(x / sz + 2048); return { add(x, z) { const k = key(x, z), L = m.get(k); if (L) L.push(x, z); else m.set(k, [x, z]); },
+      near(x, z, d) { const k = key(x, z); for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const L = m.get(k + dr * 4096 + dc); if (L) for (let i = 0; i < L.length; i += 2) if (Math.hypot(L[i] - x, L[i + 1] - z) < d) return true; } return false; } }; };      // points by cell, the cell at least as wide as the distances asked
+    const endGrid = pgrid(9 / S), carGrid = pgrid(4.8 / S), lampGrid = pgrid(45 / S); for (const r of roads) { endGrid.add(r.pts[0][0], r.pts[0][1]); endGrid.add(r.pts[r.pts.length - 1][0], r.pts[r.pts.length - 1][1]); }
+    const nearJunction = (x, z, d) => endGrid.near(x, z, d);
     roads.forEach((r, ri) => {
       const w = r.w / S; let acc = rnd() * 6, accCar = rnd() * 1.5;
       for (let i = 0; i < r.pts.length - 1; i++) {
@@ -2711,13 +2717,13 @@ function buildCity(D, opt = {}) {
           const x = ax + ux * t, z = az + uz * t; acc -= 0.25; accCar -= 0.25;
           if (acc <= 0 && r.w >= 9) {                                              // lamp posts only along the avenues, far apart: in the old streets the lights hang on the walls
             acc = 70 / S; const side = (lamps.length % 2 ? 1 : -1), lx = x + nx * side * (w / 2 + 0.45 / S), lz = z + nz * side * (w / 2 + 0.45 / S);
-            if (clearAt(lx, lz, 0.5 / S) && lamps.every((l) => Math.hypot(l[0] - lx, l[1] - lz) > 45 / S)) lamps.push([lx, lz, -side * nx, -side * nz]);
+            if (clearAt(lx, lz, 0.5 / S) && !lampGrid.near(lx, lz, 45 / S)) { lamps.push([lx, lz, -side * nx, -side * nz]); lampGrid.add(lx, lz); }
           }
           if (accCar <= 0 && r.w >= 5.5) {                                         // parked cars along both kerbs of the wider streets
             accCar = 5.6 / S;
             for (const side of [-1, 1]) {
               if (rnd() > 0.55) continue; const off = w / 2 - 1.05 / S, cx = x + nx * side * off, cz = z + nz * side * off;
-              if (clearAt(cx, cz, 1.2 / S) && !nearJunction(cx, cz, 9 / S) && farFromCourse(cx, cz, 8.8 / S) && cars.every((c) => Math.hypot(c[0] - cx, c[1] - cz) > 4.8 / S)) cars.push([cx, cz, Math.atan2(ux, uz), CAR_COLORS[(rnd() * CAR_COLORS.length) | 0]]);
+              if (clearAt(cx, cz, 1.2 / S) && !nearJunction(cx, cz, 9 / S) && farFromCourse(cx, cz, 8.8 / S) && !carGrid.near(cx, cz, 4.8 / S)) { cars.push([cx, cz, Math.atan2(ux, uz), CAR_COLORS[(rnd() * CAR_COLORS.length) | 0]]); carGrid.add(cx, cz); }
             }
           }
         }
@@ -2749,7 +2755,7 @@ function buildCity(D, opt = {}) {
     city.furniture = { lamps: lamps.length, cars: cars.length }; }
 
   if (Hd.kiosque) buildKiosque(Hd.kiosque, groundAt, segs, S);
-  mute = false; buildLandmarks(D, G, groundAt, segs, spheres, S);
+  mute = false; buildLandmarks(D, G, groundAt, segs, spheres, S); buildStreetIndex(D, Hd);
 
   // ---- the city beyond: 2 km of surface model at 8 m, in the haze
   { const C = Hd.ctx, m = C.n, cc = C.cs / S, hh = C.half / S, zc = C.zmin - Hd.alt0, pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = [];
@@ -3587,6 +3593,62 @@ function landmarkCollision(D, C, S) {
     if (inPoly(P, -C.hg + (c + 0.5) * C.cg, -C.hg + (r + 0.5) * C.cg)) C.ceil[r * C.n + c] = O.y;
 }
 
+// Street name and house number under the craft: road centre lines carry the street (BD TOPO), the numbers come from the Base Adresse Nationale.
+const streetView = { ix: null, cur: -1, text: '', t: 0 };
+const REP_LABEL = ['', ' bis', ' ter', ' quater', 'A', 'C', 'D', 'E'];
+
+function buildStreetIndex(D, H) {
+  const S = H.S; streetView.ix = null; streetView.cur = -1; streetView.text = '';
+  if (!H.streets || !H.streets.length) return;
+  const half = H.half / S, cs = 24 / S, nc = Math.ceil(2 * half / cs), cellOf = (x, z) => { const c = Math.floor((x + half) / cs), r = Math.floor((z + half) / cs); return c < 0 || r < 0 || c >= nc || r >= nc ? -1 : r * nc + c; };
+  const segs = [], roadCell = new Map(), addrCell = new Map(), put = (m, k, v) => { const a = m.get(k); if (a) { if (a[a.length - 1] !== v) a.push(v); } else m.set(k, [v]); };
+  for (const r of H.roads || []) {
+    if (!(r.s >= 0)) continue;
+    for (let i = 0; i < r.pts.length - 1; i++) {
+      const ax = r.pts[i][0], az = r.pts[i][1], bx = r.pts[i + 1][0], bz = r.pts[i + 1][1], L = Math.hypot(bx - ax, bz - az), id = segs.length / 5; segs.push(ax, az, bx, bz, r.s);
+      for (let t = 0, n = Math.max(1, Math.ceil(L / (cs * 0.5))); t <= n; t++) { const k = cellOf(ax + (bx - ax) * t / n, az + (bz - az) * t / n); if (k >= 0) put(roadCell, k, id); }
+    }
+  }
+  const A = D.addr || new Int16Array(0), na = A.length / 4;
+  for (let i = 0; i < na; i++) { const k = cellOf(A[i * 4] / 2 / S, A[i * 4 + 1] / 2 / S); if (k >= 0) put(addrCell, k, i); }
+  streetView.ix = { S, cs, nc, half, cellOf, segs: new Float32Array(segs), roadCell, addrCell, A, names: H.streets };
+}
+
+// The street the point is on (nearest named centre line within 30 m, the current one favoured so the label does not flicker at crossings) and the nearest number on it.
+function streetAt(x, z) {
+  const X = streetView.ix; if (!X) return '';
+  const S = X.S, c0 = Math.floor((x + X.half) / X.cs), r0 = Math.floor((z + X.half) / X.cs); let best = 30 / S, street = -1;
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const c = c0 + dc, r = r0 + dr; if (c < 0 || r < 0 || c >= X.nc || r >= X.nc) continue; const list = X.roadCell.get(r * X.nc + c); if (!list) continue;
+    for (const id of list) {
+      const ax = X.segs[id * 5], az = X.segs[id * 5 + 1], bx = X.segs[id * 5 + 2], bz = X.segs[id * 5 + 3], s = X.segs[id * 5 + 4], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / L2)); let d = Math.hypot(x - ax - ex * t, z - az - ez * t); if (s === streetView.cur) d -= 5 / S;
+      if (d < best) { best = d; street = s; }
+    }
+  }
+  let num = -1, nd = (street >= 0 ? 45 : 28) / S, ns = street;
+  for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+    const c = c0 + dc, r = r0 + dr; if (c < 0 || r < 0 || c >= X.nc || r >= X.nc) continue; const list = X.addrCell.get(r * X.nc + c); if (!list) continue;
+    for (const i of list) { const s = X.A[i * 4 + 3] & 4095; if (street >= 0 && s !== street) continue; const d = Math.hypot(X.A[i * 4] / 2 / S - x, X.A[i * 4 + 1] / 2 / S - z); if (d < nd) { nd = d; num = i; ns = s; } }
+  }
+  streetView.cur = ns; if (ns < 0) return '';
+  return num >= 0 ? `${X.A[num * 4 + 2]}${REP_LABEL[(X.A[num * 4 + 3] >> 12) & 7]} ${X.names[ns]}` : X.names[ns];
+}
+
+function updateStreetOsd(dt) {
+  const el = $('osd-street'); if (!el) return;
+  const on = settings.streetNames && world.city && !!streetView.ix; if (el.hidden === on) el.hidden = !on; if (!on) return;
+  if ((streetView.t -= dt) > 0) return; streetView.t = 0.25;
+  const inside = world.monde && drone.pos.y < city.off.y - 1;                   // still in the office: nothing to say
+  const txt = inside ? '' : streetAt(drone.pos.x - city.off.x, drone.pos.z - city.off.z);
+  if (txt !== streetView.text) { streetView.text = txt; el.textContent = txt; el.style.visibility = txt ? 'visible' : 'hidden'; }
+}
+
+function setStreetNames(on) {
+  settings.streetNames = on; store.set('drone-bureau-rues', on ? 'oui' : 'non');
+  const b = $('btn-street'); if (b) { b.setAttribute('aria-pressed', String(on)); b.textContent = on ? 'Adresse : rue et numéro affichés' : 'Adresse : masquée'; }
+}
+
 /* ------------------------------------------------------------------ scanned levels (experimental)
    A Gaussian-splat file is loaded with Spark, then the level is derived from it:
    floor height, a voxel collision grid, the dog's floor map, a start point and the gates. */
@@ -3848,7 +3910,7 @@ function leaveScan() {
 const LEDE = {
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
   monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir, côté cour (les barreaux ont été sciés), par-dessus le toit jusqu'à la rue, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
-  bb: "Marseille en grand : 1,6\u00a0km de côté, du Vieux-Port à la Plaine et jusqu'à Notre-Dame de la Garde, 12\u00a0000 immeubles, toujours à l'échelle 1:4. Le grand tour part du bureau, descend la Canebière, survole le port, grimpe à la Bonne Mère et revient par la préfecture et la Plaine. Relief et toits au mètre (LiDAR IGN), voirie et arbres d'après OpenStreetMap ; les façades photo arriveront dans un second temps.",
+  bb: "Marseille en grand : 2,4\u00a0km de côté, du Vieux-Port à la gare Saint-Charles, des Réformés à la Major, de la Plaine à Castellane et jusqu'à Notre-Dame de la Garde, 24\u00a0000 immeubles, toujours à l'échelle 1:4. Le grand tour part du bureau, remonte la Canebière jusqu'aux Réformés, grimpe l'escalier de Saint-Charles, passe la Porte d'Aix, le Panier et la Major, survole le port, monte à la Bonne Mère et revient par Castellane et la Plaine. Relief et toits d'après le LiDAR de l'IGN, voirie et arbres d'après OpenStreetMap, façades photographiées (Panoramax) là où elles existent ; le nom de la rue et le numéro s'affichent en bas à gauche (Base Adresse Nationale).",
   marseille: "Le quartier du bureau, reconstruit depuis les données ouvertes de l'IGN : relief et toits au LiDAR à 50\u00a0cm, photo aérienne à 20\u00a0cm, 2\u00a0395 immeubles sur 640\u00a0m de côté, avec chaussées, trottoirs, passages piétons, rails du tram et arbres placés d'après OpenStreetMap, lampadaires, voitures garées, et le Kiosque de la place Félix-Baret à sa vraie mesure. Cours Lieutaud, autour de la préfecture et dans quelques rues voisines, les façades sont les vraies : 2,4\u00a0km de murs habillés avec les photos de rue Panoramax. Ailleurs, là où aucune photo libre n'existe encore (la rue d'Italie en fait partie), elles viennent de la bibliothèque. Tout est à l'échelle 1:4. Douze portes entre la rue d'Italie et la rue de Rome ; pas de chien dehors.",
 };
 /* Levels in the menu: the two built-in ones, then the scans loaded most recently. The scans are kept in the browser
@@ -3882,14 +3944,14 @@ async function recentsAdd(file) {
 }
 function syncLevelUi() {
   const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · du Vieux-Port à la Bonne Mère'));
+  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city;
+  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix);
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
@@ -4214,7 +4276,7 @@ function tick(h) {
 }
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
-  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt);
+  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1); let n = 0;
     while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
@@ -4263,6 +4325,7 @@ $('plane-mouse').addEventListener('click', () => setPlaneMode('mouse'));
 $('btn-inv').addEventListener('click', () => { settings.planeUpClimbs = !settings.planeUpClimbs; store.set('drone-bureau-avion-haut', settings.planeUpClimbs ? 'monte' : 'pique'); setPlaneMode(settings.planeMode); });
 $('btn-dog').addEventListener('click', () => setDogAsleep(!settings.dogAsleep));
 $('btn-combat').addEventListener('click', () => setCombat(!settings.combat));
+$('btn-street').addEventListener('click', () => setStreetNames(!settings.streetNames));
 document.querySelector('.osd-btns').addEventListener('click', (e) => e.target.blur?.());   // keep Space for the throttle
 $('mode-assist').addEventListener('click', () => setMode('assist'));
 $('mode-manual').addEventListener('click', () => setMode('manual'));
@@ -4286,7 +4349,7 @@ function start(saved) {
   initFx(); buildDrone(); buildDog(); buildRoom(LEVEL_BUREAU);
   const q = store.get('drone-bureau-qualite');
   if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
-  setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setCraft(settings.craft);
+  setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setCraft(settings.craft); setStreetNames(settings.streetNames);
   Promise.all([recentsLoad(), bundledLoad()]).then(restoreLevel);
   requestAnimationFrame(frame);
 }
