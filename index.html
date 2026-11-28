@@ -2263,14 +2263,11 @@ function roofTiles(mat, span) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWN = normalize(mat3(modelMatrix) * normal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uTiles; uniform float uSpan; varying vec3 vWN;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-      { /* procedural roofs: the photo only gives each roof its average colour (sampled several mip levels down, so its blotches and burnt
-           patches go); canal tiles in rows down the slope, zinc and gravel on the flat ones, are drawn on top, sharp at any distance */
-        vec3 lo = texture2D(map, vMapUv, 4.0).rgb, c = lo; float warm = smoothstep(0.0, 0.05, lo.r - max(lo.g, lo.b)), lum = dot(lo, vec3(0.3, 0.59, 0.11));
-        vec2 m = vMapUv * uSpan; float row = abs(vWN.x) > abs(vWN.z) ? texture2D(uTiles, m.yx / 1.6).g : texture2D(uTiles, m / 1.6).g, patchy = texture2D(uTiles, m / 13.0 + 0.31).g, grit = texture2D(uTiles, m.yx / 0.7).g;
-        vec3 clay = mix(vec3(0.40, 0.14, 0.075), vec3(0.54, 0.24, 0.13), patchy) * (0.75 + lum * 0.8);
-        vec3 tiles = mix(lo, clay, 0.72) * (0.45 + 0.95 * row);
-        vec3 flatroof = mix(lo, vec3(lum), 0.35) * (0.86 + 0.24 * grit) * (0.92 + 0.16 * patchy);
-        diffuseColor.rgb = mix(flatroof, tiles, warm); }`);
+      { /* the roofs keep the aerial photo as it is; where it is tile red, rows of canal tiles running down the slope add a light grain
+           that stays sharp when the drone skims them */
+        vec3 c = diffuseColor.rgb; float warm = smoothstep(0.0, 0.07, c.r - max(c.g, c.b)); vec2 m = vMapUv * uSpan / 1.6;
+        float row = abs(vWN.x) > abs(vWN.z) ? texture2D(uTiles, m.yx).g : texture2D(uTiles, m).g;
+        diffuseColor.rgb = mix(c, c * (0.72 + 0.42 * row), warm * 0.8); }`);
   };
   mat.customProgramCacheKey = () => 'roof-tiles';
 }
