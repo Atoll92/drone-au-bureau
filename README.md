@@ -1,6 +1,8 @@
 # Drone au bureau
 
-Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une voiture radiocommandée à piloter dans des lieux réels.
+Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une trottinette électrique à piloter dans des lieux réels.
+
+La **trottinette** (`src/14-trott.js`, conduite dans `driveCar`) remplace l'ancienne voiture radiocommandée : conduite arcade, Espace pour un petit saut et, maintenu en virage, un dérapage dont les étincelles passent du bleu au jaune pastis puis au rose ; au relâché, mini-turbo. Dérapages, portes et sauts remplissent la jauge de turbo (Maj). B : la sonnette. À Marseille BB, son parcours descend la rue de Rome et la Canebière, passe sous l'Ombrière du Vieux-Port et revient par la rue Breteuil, le cours Pierre-Puget et la préfecture.
 
 - **Bureau** : niveau de test construit à la main.
 - **Marseille, rue d'Italie** : le quartier reconstruit depuis les données ouvertes de l'IGN (LiDAR HD à 50 cm, photo aérienne à 20 cm, BD TOPO), à l'échelle 1:4.
