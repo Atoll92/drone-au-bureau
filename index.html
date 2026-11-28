@@ -3137,8 +3137,8 @@ function updateCannonFx(dt) {
 }
 
 /* ------------------------------------------------------------------ world level: Le Carton inside Marseille
-   The scanned office is set in the 1:1 city, its street wall on the rue d'Italie facade of its building (BD TOPO),
-   the barred corridor window as the way out. The scan is cropped to the office (what the phone saw through the
+   The scanned office is set in the 1:1 city on the 2nd floor of its building (BD TOPO), the barred corridor window
+   on the courtyard side as the way out. The scan is cropped to the office (what the phone saw through the
    glass would hang in the street), the window opening is emptied of its bars, and the city leaves out every wall
    piece that would stand inside the office or across the opening. Constants are in the scan file's own frame
    (metres, Y up) and in the city frame at 1:1 (game axes: x east, z south, origin at 18 rue d'Italie). */
@@ -3151,7 +3151,8 @@ const MONDE = {
   skin: [0.651, 0.592, 0.526],                                         // colour of the scanned walls, for the opaque shell behind them
   yRange: [-1.6, 2.7],
   bldg: 1008, storey: 2,                                               // the office is on the 2nd floor (deuxième étage) of its building
-  facade: { a: [6.68, 10.74], b: [-5.72, -11.26], at: [0, 0] },         // rue d'Italie front of building 1008, and the address point
+  facade: { a: [-15.82, -6.96], b: [-7.22, 8.34], t: 0.5 },             // courtyard side of building 1008 (the window opens on the court); office centred along it
+  street: { a: [6.68, 10.74], b: [-5.72, -11.26] },                     // rue d'Italie front of the same building: storey heights, and the course
 };
 function mondeYaw() {                                                    // turn the scan so the window faces out of the facade
   const [ax, az] = MONDE.facade.a, [bx, bz] = MONDE.facade.b, L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
@@ -3212,13 +3213,15 @@ function attachMonde() {
   const D = city.data, M = MONDE, mesh = scan.mesh; if (!D || !mesh) return; mesh.updateMatrixWorld(true);
   const W = (x, y, z) => new V3(x, y, z).applyMatrix4(mesh.matrixWorld);
   const [ax, az] = M.facade.a, [bx, bz] = M.facade.b, L = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / L, dz = (bz - az) / L;
-  const t = (M.facade.at[0] - ax) * dx + (M.facade.at[1] - az) * dz, Flx = ax + dx * t, Flz = az + dz * t;
-  const wn = M.n, w = M.win, Fw = W(w[0] + wn[0] * M.wall, w[1], w[2] + wn[2] * M.wall), gF = packGround(D, 1, Flx, Flz);
-  // floor height: the storeys the city paints on that facade (ground floor band, then equal upper floors), counted up to the office's
-  const Bh = D.head.buildings[M.bldg], gm = Math.max(packGround(D, 1, ax, az), packGround(D, 1, bx, bz)), Hm = Bh[0] - gm;
+  const yaw = mondeYaw(), ex = Math.cos(yaw), ez = -Math.sin(yaw), ox = M.outline.reduce((s, p) => Math.min(s, p[0]), 1e9), oX = M.outline.reduce((s, p) => Math.max(s, p[0]), -1e9);
+  const along = M.win[0] - (ox + oX) / 2;                                // window offset from the office centre, along the wall
+  const Flx = ax + (bx - ax) * M.facade.t + ex * along, Flz = az + (bz - az) * M.facade.t + ez * along;
+  const wn = M.n, w = M.win, Fw = W(w[0] + wn[0] * M.wall, w[1], w[2] + wn[2] * M.wall);
+  // floor height: the storeys the city paints on the street front (ground floor band, then equal upper floors), counted up to the office's
+  const [sax, saz] = M.street.a, [sbx, sbz] = M.street.b, Bh = D.head.buildings[M.bldg], gm = Math.max(packGround(D, 1, sax, saz), packGround(D, 1, sbx, sbz)), Hm = Bh[0] - gm;
   const gf = Math.min(4.0, Hm * 0.45), est = Math.max(1, Math.round((Hm - gf - 0.45) / 3.25)), nf = Bh[2] && Math.abs(Bh[2] - 1 - est) <= 1 ? Math.max(1, Bh[2] - 1) : est;
-  const lift = gm - gF + gf + (Hm - gf - 0.45) / nf * (M.storey - 1) + 0.12;   // floor slab a hand above the painted storey line
-  const off = new V3(Fw.x - Flx, -lift - gF, Fw.z - Flz);
+  const floorL = gm + gf + (Hm - gf - 0.45) / nf * (M.storey - 1) + 0.12;   // floor slab a hand above the painted storey line
+  const off = new V3(Fw.x - Flx, -floorL, Fw.z - Flz), lift = floorL - packGround(D, 1, Flx, Flz);
   city.mondeLift = lift;
   if (city.key !== 'monde') {
     const loc = (P) => P.map(([x, z]) => [x - off.x, z - off.z]), withC = (c) => ({ ...c, cx: c.poly.reduce((s, p) => s + p[0], 0) / c.poly.length, cz: c.poly.reduce((s, p) => s + p[1], 0) / c.poly.length });
@@ -3249,26 +3252,30 @@ function attachMonde() {
   lights.sunDir.copy(city.toSun).multiplyScalar(-1); setShadowBox({ left: -15, right: 15, top: 15, bottom: -15, near: 20, far: 130, bias: -0.0005, normalBias: 0.035 });
 
   // the course: a lap of the office, out of the window, along the street, over the roofs and back in
-  const nW = new V3(wn[0], 0, wn[2]).transformDirection(mesh.matrixWorld).setY(0).normalize(), dW = new V3(dx, 0, dz);
+  const nW = new V3(wn[0], 0, wn[2]).transformDirection(mesh.matrixWorld).setY(0).normalize();
   const winC = W((M.hole.x0 + M.hole.x1) / 2, (M.hole.y0 + M.hole.y1) / 2, w[2]), yawOut = Math.atan2(nW.x, nW.z);
   const free = (p, r) => { for (let k = 0; k < 14; k++) { const a = k * 0.9, e = (k % 3 - 1) * 0.6; if (pointBlocked(p.x + Math.cos(a) * Math.cos(e) * r, p.y + Math.sin(e) * r, p.z + Math.sin(a) * Math.cos(e) * r)) return false; } return !pointBlocked(p.x, p.y, p.z); };
   const lifted = (p, r) => { for (let k = 0; k < 24 && !free(p, r); k++) p.y += 0.5; return p; };
-  const street = (sgn) => {
-    const at = (u, v, h, roof) => { const p = Fw.clone().addScaledVector(nW, u).addScaledVector(dW, v * sgn); p.y = roof ? citySurf(p.x, p.z) + h : h; return lifted(p, 1.2); };
-    const g0 = -lift;                                                        // the pavement, in world height
-    return [at(4, 12, g0 + 3), at(4, 32, g0 + 6), at(-6, 22, 4, true), at(4, -10, 2.5)];
-  };
-  const cost = (pts) => pts.reduce((s, p, i) => s + p.y, 0);
-  const A = street(1), B = street(-1), S4 = cost(A) <= cost(B) ? A : B;
+  // the course outside: into the court, up and over the roof, down to rue d'Italie, along it, back over the roof and in again
+  const SL = Math.hypot(sbx - sax, sbz - saz), sd = new V3((sbx - sax) / SL, 0, (sbz - saz) / SL), sn = new V3(-sd.z, 0, sd.x);   // street direction, normal towards the road
+  const SA = new V3(sax + off.x, 0, saz + off.z), u = Fw.clone().sub(SA).dot(sd), SF = SA.clone().addScaledVector(sd, u);   // point of the front facing the window
+  const roofTop = Bh[0] + off.y, pt = (p, h, ground) => { p.y = (ground ? cityGround(p.x, p.z) : 0) + h; return lifted(p, 1.2); };
+  const OUT = [
+    pt(Fw.clone().addScaledVector(nW, 2.6), 1.8),
+    pt(Fw.clone().addScaledVector(nW, 2.6).addScaledVector(sd, 4), roofTop + 3),
+    pt(SF.clone().addScaledVector(sn, 4).addScaledVector(sd, -6), 4, true),
+    pt(SF.clone().addScaledVector(sn, 4).addScaledVector(sd, 14), 3, true),
+    pt(SF.clone().addScaledVector(sn, -4).addScaledVector(sd, 10), roofTop + 4),
+  ];
   const indoor = (world.courses.air || []).map((g) => ({ ...g, ceil: scan.H, out: false }));
   const list = [...indoor.slice(0, 2), { pos: winC.clone().addScaledVector(nW, -0.3).toArray(), yaw: yawOut, r: 0.4, ceil: scan.H, out: false }];
-  let prev = winC; for (const p of S4) { list.push({ pos: p.toArray(), yaw: Math.atan2(p.x - prev.x, p.z - prev.z), r: 1.2, out: true }); prev = p; }
+  let prev = winC; for (const p of OUT) { list.push({ pos: p.toArray(), yaw: Math.atan2(p.x - prev.x, p.z - prev.z), r: 1.2, out: true }); prev = p; }
   list.push({ pos: winC.clone().addScaledVector(nW, 2.2).toArray(), yaw: yawOut + Math.PI, r: 0.45, out: true });
   if (indoor[2]) list.push(indoor[2]); else if (indoor[0]) list.push(indoor[0]);
   world.courses.air = list; setGates(isCar() ? world.courses.ground : world.courses.air);
   if (list[0]) world.spawn.yaw = Math.atan2(-(list[0].pos[0] - world.spawn.pos.x), -(list[0].pos[2] - world.spawn.pos.z));
   city.mondeView = { win: winC, n: nW };
-  citySun(Fw.x, 2, Fw.z); captureCityEnv(Fw.clone().addScaledVector(nW, 4).setY(2)); syncFx();
+  citySun(Fw.x, 2, Fw.z); captureCityEnv(SF.clone().addScaledVector(sn, 4).setY(cityGround(SF.x + sn.x * 4, SF.z + sn.z * 4) + 2.5)); syncFx();
 }
 
 /* An opaque shell just behind the scanned walls and ceiling: a phone scan is a haze, and with a street behind it the walls
@@ -3550,7 +3557,7 @@ function leaveScan() {
 }
 const LEDE = {
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
-  monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir (les barreaux ont été sciés), la rue, les toits, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
+  monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir, côté cour (les barreaux ont été sciés), par-dessus le toit jusqu'à la rue, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
   marseille: "Le quartier du bureau, reconstruit depuis les données ouvertes de l'IGN : relief et toits au LiDAR à 50\u00a0cm, photo aérienne à 20\u00a0cm, 2\u00a0395 immeubles sur 640\u00a0m de côté, avec lampadaires, voitures garées, et le Kiosque de la place Félix-Baret à sa vraie mesure. Les façades viennent de la bibliothèque : vues du ciel, elles sont inconnues. Tout est à l'échelle 1:4. Douze portes entre la rue d'Italie et la rue de Rome ; pas de chien dehors.",
 };
 /* Levels in the menu: the two built-in ones, then the scans loaded most recently. The scans are kept in the browser
@@ -3915,12 +3922,12 @@ function tick(h) {
   if (game.running) game.time += h;
 }
 function frame(now) {
-  const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
+  const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1); let n = 0;
-    while (acc >= STEP && n < 8 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
-    if (n === 8) acc = 0;
+    while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
+    if (n === 14) acc = 0;
     const loud = viewOf() === 'fpv' ? 1 : clamp(1.6 / (0.6 + camPos.distanceTo(drone.pos)), 0.25, 1), fly = drone.state === 'fly';
     if (isCar()) setMotorSound(fly ? 0.08 + 0.25 * drone.vel.length() + 0.12 * Math.abs(input.throttle) : 0, fly ? loud * 0.7 : 0, true);
     else if (isPlane()) setMotorSound(fly ? 0.12 + 0.6 * drone.throttle + 0.04 * drone.vel.length() : 0, fly ? loud * 0.8 : 0, true);
