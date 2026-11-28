@@ -2263,9 +2263,14 @@ function roofTiles(mat, span) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWN = normalize(mat3(modelMatrix) * normal);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uTiles; uniform float uSpan; varying vec3 vWN;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-      { vec3 c = diffuseColor.rgb; float red = smoothstep(0.02, 0.12, c.r - max(c.g, c.b)); vec2 m = vMapUv * uSpan / 1.6;
-        float t = abs(vWN.x) > abs(vWN.z) ? texture2D(uTiles, m.yx).g : texture2D(uTiles, m).g;
-        diffuseColor.rgb = mix(c, c * (0.5 + 0.85 * t), red * 0.85); }`);
+      { /* procedural roofs: the photo only gives each roof its average colour (sampled several mip levels down, so its blotches and burnt
+           patches go); canal tiles in rows down the slope, zinc and gravel on the flat ones, are drawn on top, sharp at any distance */
+        vec3 lo = texture2D(map, vMapUv, 4.0).rgb, c = lo; float warm = smoothstep(0.0, 0.05, lo.r - max(lo.g, lo.b)), lum = dot(lo, vec3(0.3, 0.59, 0.11));
+        vec2 m = vMapUv * uSpan; float row = abs(vWN.x) > abs(vWN.z) ? texture2D(uTiles, m.yx / 1.6).g : texture2D(uTiles, m / 1.6).g, patchy = texture2D(uTiles, m / 13.0 + 0.31).g, grit = texture2D(uTiles, m.yx / 0.7).g;
+        vec3 clay = mix(vec3(0.40, 0.14, 0.075), vec3(0.54, 0.24, 0.13), patchy) * (0.75 + lum * 0.8);
+        vec3 tiles = mix(lo, clay, 0.72) * (0.45 + 0.95 * row);
+        vec3 flatroof = mix(lo, vec3(lum), 0.35) * (0.86 + 0.24 * grit) * (0.92 + 0.16 * patchy);
+        diffuseColor.rgb = mix(flatroof, tiles, warm); }`);
   };
   mat.customProgramCacheKey = () => 'roof-tiles';
 }
@@ -2462,10 +2467,36 @@ function cutRects(ax, az, bx, bz, y0, y1, cuts) {
   }
   return rects;
 }
+/* One mesh for a whole city is never culled: every roof is drawn twice a frame (picture and shadow) wherever the drone looks.
+   Cut by district, the camera and the sun's shadow box only pay for what they see. */
+function addTiled(G, geo, mat, cast, recv, T, hg, add = true) {
+  const pos = geo.attributes.position.array, idx = geo.index ? geo.index.array : null, nTri = (idx ? idx.length : pos.length / 3) / 3, tid = new Uint16Array(nTri), cnt = new Uint32Array(T * T), w = 2 * hg / T;
+  const vx = (t, j) => idx ? idx[t * 3 + j] : t * 3 + j;
+  for (let t = 0; t < nTri; t++) { const a = vx(t, 0) * 3, b = vx(t, 1) * 3, c = vx(t, 2) * 3, tx = clamp(Math.floor(((pos[a] + pos[b] + pos[c]) / 3 + hg) / w), 0, T - 1), tz = clamp(Math.floor(((pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 + hg) / w), 0, T - 1); tid[t] = tz * T + tx; cnt[tid[t]]++; }
+  const start = new Uint32Array(T * T + 1); for (let i = 0; i < T * T; i++) start[i + 1] = start[i] + cnt[i]; const fill = start.slice(0, T * T), order = new Uint32Array(nTri); for (let t = 0; t < nTri; t++) order[fill[tid[t]]++] = t;
+  const names = Object.keys(geo.attributes), nv = pos.length / 3, remap = new Int32Array(nv), stamp = new Uint16Array(nv), out = new Array(T * T).fill(null);
+  for (let i = 0; i < T * T; i++) { if (!cnt[i]) continue;
+    const vl = [], ni = new Uint32Array(cnt[i] * 3); let k = 0;
+    for (let q = start[i]; q < start[i + 1]; q++) for (let j = 0; j < 3; j++) { const v = vx(order[q], j); if (stamp[v] !== i + 1) { stamp[v] = i + 1; remap[v] = vl.length; vl.push(v); } ni[k++] = remap[v]; }
+    const g = new THREE.BufferGeometry();
+    for (const nm of names) { const A = geo.attributes[nm], n = A.itemSize, src = A.array, arr = new Float32Array(vl.length * n); for (let a = 0; a < vl.length; a++) for (let c = 0; c < n; c++) arr[a * n + c] = src[vl[a] * n + c]; g.setAttribute(nm, new THREE.BufferAttribute(arr, n)); }
+    g.setIndex(new THREE.BufferAttribute(vl.length > 65535 ? ni : new Uint16Array(ni), 1)); g.computeBoundingSphere(); g.computeBoundingBox();
+    const m = new THREE.Mesh(g, mat); m.castShadow = cast; m.receiveShadow = recv; if (add) G.add(m); out[i] = m;
+  }
+  geo.dispose(); return out;
+}
+/* Districts far from the drone are drawn from a light copy (flat roof caps, coarse ground): the fine one comes back within `dist`. */
+function addLod(G, fine, coarse, T, hg, dist) {
+  const w = 2 * hg / T;
+  for (let i = 0; i < T * T; i++) { const a = fine[i], b = coarse[i]; if (!a && !b) continue;
+    if (!a || !b) { G.add(a || b); continue; }
+    const lod = new THREE.LOD(), cx = -hg + (i % T + 0.5) * w, cz = -hg + (Math.floor(i / T) + 0.5) * w, cy = a.geometry.boundingSphere.center.y;
+    lod.position.set(cx, cy, cz); a.position.set(-cx, -cy, -cz); b.position.set(-cx, -cy, -cz); lod.addLevel(a, 0); lod.addLevel(b, dist + w * 0.71, 0.08); G.add(lod); }
+}
 function buildCity(D, opt = {}) {
   const Hd = cityHead(D.head, opt.S || D.head.S), S = Hd.S, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, G = city.group, z0 = Hd.zmin - Hd.alt0, cuts = opt.cuts || null;
   if (city.built) disposeCity();
-  buildFacadeLibrary(); const CU = Hd.cu || 100, CM = Hd.cs / 0.5;      // footprint units to the metre; cell size against the 50 cm the roof rules were written for
+  buildFacadeLibrary(); const CU = Hd.cu || 100, CM = Hd.cs / 0.5, TILES = Math.max(3, Math.round(2 * Hd.half / 180)), LODD = 300 / S;      // footprint units to the metre; cell size against the 50 cm the roof rules were written for
   const kq = Hd.kiosque ? Hd.kiosque.i : -1, ids = D.ids.slice(), LM = Hd.landmarks || {}, om = LM.ombriere ? LM.ombriere.i : -1, ghost = new Set(LM.ndg ? LM.ndg.hide : []); let mute = false;
   for (let i = 0; i < n * n; i++) if (ids[i] === kq + 1 || ids[i] === om + 1) ids[i] = 0;   // the kiosk is replaced, see below
   const gnd = new Float32Array(n * n), roof = new Float32Array(n * n).fill(-1e9);
@@ -2497,6 +2528,18 @@ function buildCity(D, opt = {}) {
   }
   { const tmp = roof.slice();                                                                     // light smoothing inside a roof: LiDAR noise would shade as bumps
     for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) { const i = r * n + c, id = ids[i]; if (!id) continue; let s = tmp[i] * 4, w = 4; for (const j of [i - 1, i + 1, i - n, i + n]) if (ids[j] === id) { s += tmp[j]; w++; } roof[i] = s / w; } }
+  { /* Clean roofs. The LiDAR at this grain gives lumps where Marseille has plain tiled slopes, so each roof is redrawn the way the town builds
+       them: it rises from the outer edge of the block at the pitch the LiDAR measures for that building, up to the ridge height it measures,
+       and stays flat where the building is flat. Rows of houses share one long ridge; the photo and the tile grain do the rest. */
+    const dd = new Float32Array(n * n), BIG = 1e6; for (let i = 0; i < n * n; i++) dd[i] = ids[i] ? BIG : 0;
+    for (let r = 1; r < n - 1; r++) for (let c = 1; c < n - 1; c++) { const i = r * n + c; if (!dd[i]) continue; dd[i] = Math.min(dd[i], dd[i - 1] + 1, dd[i - n] + 1, dd[i - n - 1] + 1.414, dd[i - n + 1] + 1.414); }
+    for (let r = n - 2; r > 0; r--) for (let c = n - 2; c > 0; c--) { const i = r * n + c; if (!dd[i]) continue; dd[i] = Math.min(dd[i], dd[i + 1] + 1, dd[i + n] + 1, dd[i + n + 1] + 1.414, dd[i + n - 1] + 1.414); }
+    const rise = Bs.map(() => []), pitch = Bs.map(() => []);
+    for (let i = 0; i < n * n; i++) { const id = ids[i]; if (!id || dd[i] >= BIG) continue; const b = Bs[id - 1], v = (z0 + D.dsm[i] / 100) / S - b.eave; rise[id - 1].push(v); if (dd[i] >= 2 && v > 0.25 / S) pitch[id - 1].push(v / ((dd[i] - 0.5) * cg)); }
+    const pct = (a, q) => { if (!a.length) return 0; a.sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(a.length * q))]; };
+    Bs.forEach((b, bi) => { const h = clamp(pct(rise[bi], 0.8), 0, 7 / S), t = pitch[bi].length > 6 ? clamp(pct(pitch[bi], 0.5), 0.18, 0.8) : 0.36; b.ridge = h < 0.7 / S ? 0 : h; b.pitch = t; b.flat = h < 0.7 / S ? clamp(pct(rise[bi], 0.5), 0, 1 / S) : 0; });
+    for (let i = 0; i < n * n; i++) { const id = ids[i]; if (!id) continue; const b = Bs[id - 1]; roof[i] = b.eave + (b.ridge ? Math.min(Math.max(0, dd[i] - 0.6) * cg * b.pitch, b.ridge) : b.flat); }
+  }
 
   // ---- ground: the terrain model at 1 m carrying the photo
   { const m = n / 2, pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = new Uint32Array((m - 1) * (m - 1) * 6); let k = 0;
@@ -2506,7 +2549,9 @@ function buildCity(D, opt = {}) {
     const tar = surfaceMaterial('beton', 0x8f8f8f, 2 * hg * S, 2 * hg * S);                // fine grain under the photo, which is only 5 cm per texel at this scale
     const mat = new THREE.MeshStandardMaterial({ map: D.ortho, normalMap: tar.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.93, metalness: 0 });
     if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
-    const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; G.add(mesh); }
+    const ci = []; for (let r = 0; r + 4 < m; r += 4) for (let c = 0; c + 4 < m; c += 4) { const a = r * m + c; ci.push(a, a + 4 * m, a + 4, a + 4, a + 4 * m, a + 4 * m + 4); }
+    const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(new THREE.BufferAttribute(new Uint32Array(ci), 1));
+    const coarse = addTiled(G, far, mat, false, true, TILES, hg, false); addLod(G, addTiled(G, geo, mat, false, true, TILES, hg, false), coarse, TILES, hg, LODD); }
 
   // ---- walls
   const W = { upper: { p: [], n: [], u: [], c: [] }, street: { p: [], n: [], u: [], c: [] }, blind: { p: [], n: [], u: [], c: [] } }, segs = [], col = new THREE.Color();
@@ -2577,13 +2622,13 @@ function buildCity(D, opt = {}) {
     // plaster grain of the library (second UV set, in metres) gives the sun something to catch when the drone is close
     const grain = city.tex.blind.normalMap.clone(); grain.channel = 1; grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.needsUpdate = true;
     const m = new THREE.MeshStandardMaterial({ map: D.photoTex[pg], roughness: 0.92, metalness: 0, color: 0xd8d8d8, emissive: 0xffffff, emissiveMap: D.photoTex[pg], emissiveIntensity: 0.22, normalMap: grain, normalScale: new THREE.Vector2(0.55, 0.55) });
-    const mesh = new THREE.Mesh(geo, m); mesh.castShadow = mesh.receiveShadow = true; G.add(mesh); city.photoMesh[pg] = mesh;
+    addTiled(G, geo, m, true, true, TILES, hg); city.photoMesh[pg] = { material: m };
   });
   city.photoQuads = nPhoto;
   for (const k of ['upper', 'street', 'blind']) {
     const o = W[k], geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
-    const mesh = new THREE.Mesh(geo, city.mat[k]); mesh.castShadow = mesh.receiveShadow = true; G.add(mesh);
+    addTiled(G, geo, city.mat[k], true, true, TILES, hg);
   }
 
   // ---- roofs: grid cells of the surface model, their rim pulled onto the footprint so it meets the wall top
@@ -2607,7 +2652,14 @@ function buildCity(D, opt = {}) {
     });
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); geo.setIndex(new THREE.BufferAttribute(new Uint32Array(I), 1)); geo.computeVertexNormals();
     const roofMat = new THREE.MeshStandardMaterial({ map: D.ortho, roughness: 0.88, metalness: 0 }); roofTiles(roofMat, 2 * Hd.half);
-    const mesh = new THREE.Mesh(geo, roofMat); mesh.castShadow = mesh.receiveShadow = true; G.add(mesh);
+    // far districts: one flat cap per building at its eaves
+    const P2 = [], U2 = [], I2 = [];
+    Bs.forEach((b, bi) => { if (b.r1 < 0 || ghost.has(bi)) return; const con = b.rings[0].map((v) => new THREE.Vector2(v[0], v[1])), holes = b.rings.slice(1).map((r) => r.map((v) => new THREE.Vector2(v[0], v[1]))), base = P2.length / 3;
+      let tri; try { tri = THREE.ShapeUtils.triangulateShape(con, holes); } catch (e) { return; }
+      for (const v of [con, ...holes].flat()) { P2.push(v.x, b.eave + (b.ridge || 0) * 0.45 + 0.15 / S, v.y); U2.push(uvOf(v.x), uvOf(v.y)); } for (const t of tri) I2.push(base + t[0], base + t[2], base + t[1]); });
+    const cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); cap.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2)); cap.setIndex(new THREE.BufferAttribute(new Uint32Array(I2), 1)); cap.computeVertexNormals();
+    { const nrm = cap.attributes.normal; let up = 0; for (let i = 0; i < nrm.count; i += 97) up += nrm.getY(i); if (up < 0) { const ix = cap.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } cap.computeVertexNormals(); } }
+    addLod(G, addTiled(G, geo, roofMat, true, true, TILES, hg, false), addTiled(G, cap, roofMat, true, true, TILES, hg, false), TILES, hg, LODD);
     city.stats = { roofVerts: P.length / 3, roofTris: I.length / 3, wallQuads: (W.upper.p.length + W.street.p.length + W.blind.p.length) / 18, buildings: Bs.length };
   }
 
@@ -2619,7 +2671,7 @@ function buildCity(D, opt = {}) {
         g.save(); g.translate(x, y); g.rotate(rn() * 6.283); g.fillStyle = `rgb(${165 + v * 75 | 0},${190 + v * 65 | 0},${125 + v * 55 | 0})`; g.beginPath(); g.ellipse(0, 0, l, l * 0.55, 0, 0, 6.283); g.fill();
         g.restore(); }
       city.tex.leaves = toTex(c, true); }
-    const coreGeo = new THREE.IcosahedronGeometry(0.74, 2), cardGeo = new THREE.BufferGeometry(), P = [], N = [], U = [], C = [], NC = 44; let sd = 3; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+    const coreGeo = new THREE.IcosahedronGeometry(0.74, 1), cardGeo = new THREE.BufferGeometry(), P = [], N = [], U = [], C = [], NC = 44; let sd = 3; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
     const ax = new V3(), bx = new V3(), cen = new V3(), nn = new V3();
     for (let k = 0; k < NC; k++) {
       cen.set(rn() * 2 - 1, rn() * 2 - 1, rn() * 2 - 1).normalize().multiplyScalar(0.5 + rn() * 0.5); cen.y = cen.y * 0.9 + 0.05; const sz = 0.5 + rn() * 0.3;
@@ -2628,21 +2680,24 @@ function buildCity(D, opt = {}) {
     }
     cardGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); cardGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); cardGeo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); cardGeo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
     const leafMat = new THREE.MeshStandardMaterial({ map: city.tex.leaves, alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true, roughness: 0.85, metalness: 0 });
-    const crowns = new THREE.InstancedMesh(cardGeo, leafMat, nt), cores = new THREE.InstancedMesh(coreGeo, new THREE.MeshStandardMaterial({ roughness: 1 }), nt), trunkGeo = new THREE.CylinderGeometry(0.45, 1, 1, 7);
-    const trunks = new THREE.InstancedMesh(trunkGeo, flat(0x5a5048, 0.95), nt * 3);
+    const coreMat = new THREE.MeshStandardMaterial({ roughness: 1 }), trunkGeo = new THREE.CylinderGeometry(0.45, 1, 1, 7), trunkMat = flat(0x5a5048, 0.95);
+    // one set of instanced meshes per district, so that trees out of sight (and out of the shadow box) cost nothing
+    const tileOf = new Uint16Array(nt), slot = new Uint32Array(nt), tcount = new Uint32Array(TILES * TILES), tw = 2 * hg / TILES;
+    for (let i = 0; i < nt; i++) { const tx = clamp(Math.floor((T[i * 8] / S + hg) / tw), 0, TILES - 1), tz = clamp(Math.floor((-T[i * 8 + 1] / S + hg) / tw), 0, TILES - 1); tileOf[i] = tz * TILES + tx; slot[i] = tcount[tileOf[i]]++; }
+    const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3) } : null);
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), pp = new V3(), c3 = new THREE.Color(), up = new V3(0, 1, 0), dir = new V3();
     for (let i = 0; i < nt; i++) {
       const x = T[i * 8] / S, z = -T[i * 8 + 1] / S, gy = groundAt(x, z), h = Math.max(3, T[i * 8 + 3]) / S, rad = T[i * 8 + 4] / S, ry = Math.max(h * 0.36, rad * 0.8), cy = gy + h - ry * 0.95;
-      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(i, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); cores.setMatrixAt(i, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
-      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(i, c3); cores.setColorAt(i, c3.multiplyScalar(0.3));
-      const th = Math.max(0.05, cy - gy), tr = (0.16 + 0.03 * T[i * 8 + 4]) / S; trunks.setMatrixAt(i * 3, m4.compose(pp.set(x, gy + th / 2, z), qq, sc.set(tr, th, tr)));
+      const { crowns, cores, trunks } = sets[tileOf[i]], si = slot[i]; qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
+      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); cores.setColorAt(si, c3.multiplyScalar(0.3));
+      const th = Math.max(0.05, cy - gy), tr = (0.16 + 0.03 * T[i * 8 + 4]) / S; trunks.setMatrixAt(si * 3, m4.compose(pp.set(x, gy + th / 2, z), qq, sc.set(tr, th, tr)));
       for (let b = 0; b < 2; b++) {                                          // two limbs forking into the crown
         const a = rnd() * 6.28, len = ry * 1.1; dir.set(Math.cos(a) * 0.55, 1, Math.sin(a) * 0.55).normalize(); qq.setFromUnitVectors(up, dir);
-        trunks.setMatrixAt(i * 3 + 1 + b, m4.compose(pp.set(x, cy - ry * 0.75, z).addScaledVector(dir, len / 2), qq, sc.set(tr * 0.55, len, tr * 0.55)));
+        trunks.setMatrixAt(si * 3 + 1 + b, m4.compose(pp.set(x, cy - ry * 0.75, z).addScaledVector(dir, len / 2), qq, sc.set(tr * 0.55, len, tr * 0.55)));
       }
       spheres.push([x, cy, z, Math.min(rad, ry) * 0.9]); segs.push([x, z, x, z, gy, cy, 0.3 / S]);
     }
-    crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = true; G.add(crowns, cores, trunks); }
+    for (const st of sets) if (st) { const { crowns, cores, trunks } = st; crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = true; for (const m of [crowns, cores, trunks]) { m.computeBoundingSphere(); m.computeBoundingBox(); } G.add(crowns, cores, trunks); } }
 
   // ---- street furniture from the road network: lamp posts and parked cars, kept clear of buildings, trees and the courses
   { const roads = Hd.roads || [], lamps = [], cars = [], cell = (x, z) => { const c = Math.floor((x + hg) / cg), r = Math.floor((z + hg) / cg); return c < 1 || r < 1 || c >= n - 1 || r >= n - 1 ? -1 : r * n + c; };
@@ -2657,9 +2712,9 @@ function buildCity(D, opt = {}) {
         const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
         for (let t = 0; t < L; t += 0.25) {
           const x = ax + ux * t, z = az + uz * t; acc -= 0.25; accCar -= 0.25;
-          if (acc <= 0 && r.w >= 3.5) {                                            // a lamp every 26 m or so, sides alternating
-            acc = 26 / S; const side = (lamps.length % 2 ? 1 : -1), lx = x + nx * side * (w / 2 + 0.45 / S), lz = z + nz * side * (w / 2 + 0.45 / S);
-            if (clearAt(lx, lz, 0.5 / S) && lamps.every((l) => Math.hypot(l[0] - lx, l[1] - lz) > 12 / S)) lamps.push([lx, lz, -side * nx, -side * nz]);
+          if (acc <= 0 && r.w >= 9) {                                              // lamp posts only along the avenues, far apart: in the old streets the lights hang on the walls
+            acc = 70 / S; const side = (lamps.length % 2 ? 1 : -1), lx = x + nx * side * (w / 2 + 0.45 / S), lz = z + nz * side * (w / 2 + 0.45 / S);
+            if (clearAt(lx, lz, 0.5 / S) && lamps.every((l) => Math.hypot(l[0] - lx, l[1] - lz) > 45 / S)) lamps.push([lx, lz, -side * nx, -side * nz]);
           }
           if (accCar <= 0 && r.w >= 5.5) {                                         // parked cars along both kerbs of the wider streets
             accCar = 5.6 / S;
