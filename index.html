@@ -254,6 +254,28 @@ label.btn{position:relative;cursor:pointer}
 #sticks .sb i{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--gate,#ff7a1a);box-shadow:0 0 0 2px rgba(0,0,0,.45),0 0 8px rgba(255,122,26,.8)}
 #sticks .sb span{position:absolute;left:0;right:0;top:100%;margin-top:4px;text-align:center;font-size:10px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;opacity:.85}
 #sticks b{font-weight:400;font-size:13px;min-width:44px;text-align:center}
+
+/* Livraison: the courier's board, top centre under the scooter's style line */
+#liv{position:absolute;left:50%;top:max(58px,calc(env(safe-area-inset-top) + 50px));transform:translateX(-50%);min-width:min(340px,86vw);max-width:92vw;text-align:center;font-family:var(--font-osd);letter-spacing:.06em;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.7)}
+#liv[hidden]{display:none}
+#liv .liv-h{display:flex;gap:12px;justify-content:center;align-items:baseline;font-size:13px}
+#liv .liv-h b{font-size:22px;font-weight:400;color:#35d07f}
+#liv #liv-rec{opacity:.75}
+#liv .liv-o{margin-top:2px;display:flex;flex-direction:column;align-items:center;line-height:1.25}
+#liv .liv-o span{font-size:12px;color:var(--gate)}
+#liv[data-state="drop"] .liv-o span{color:#35d07f}
+#liv .liv-o b{font-size:clamp(16px,2.4vw,21px);font-weight:400;text-transform:none;letter-spacing:.02em}
+#liv .liv-o small{font-size:12px;text-transform:none;letter-spacing:.03em;opacity:.92}
+#liv .liv-bar{margin:5px auto 0;width:min(240px,60vw);height:5px;background:rgba(255,255,255,.22);border-radius:3px;overflow:hidden}
+#liv .liv-bar i{display:block;height:100%;width:0;background:#35d07f}
+#liv[data-tone="fast"] .liv-bar i{background:#7dff9b}
+#liv[data-tone="slow"] .liv-bar i{background:var(--gate)}
+#liv[data-tone="late"] .liv-bar i{background:var(--bad)}
+#liv[data-state="pick"] .liv-bar,#liv[data-state="over"] .liv-bar,#liv[data-state="none"] .liv-bar{visibility:hidden}
+.ptr.on i{left:-8px;top:-34px;border-left-width:8px;border-right-width:8px;border-bottom-width:16px}
+.ptr.on span{top:-56px}
+.ptr.liv i{border-bottom-color:#35d07f}.ptr.liv span{color:#35d07f}
+.ptr.pick i{border-bottom-color:var(--gate)}.ptr.pick span{color:var(--gate)}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -298,6 +320,7 @@ label.btn{position:relative;cursor:pointer}
   <div id="sticks" hidden><div class="sb"><i id="sb-l"></i><span>Gaz · lacet</span></div><b id="sb-thr">0 %</b><div class="sb"><i id="sb-r"></i><span>Tangage · roulis</span></div></div>
   <div id="style" hidden><span>Style</span> <b id="style-pts">0</b> <i id="style-combo"></i><small id="style-what"></small></div>
   <div id="turbo" hidden data-tier="0"><strong><b id="kmh">0</b> km/h</strong><span id="turbo-tag">Turbo</span><div class="bar"><i id="turbo-fill"></i></div><em><b></b><b></b><b></b></em></div>
+  <div id="liv" hidden><div class="liv-h"><b id="liv-money">0,00 €</b><span id="liv-n"></span><span id="liv-rec"></span></div><div class="liv-o"><span id="liv-step"></span><b id="liv-name"></b><small id="liv-sub"></small></div><div class="liv-bar"><i id="liv-fill"></i></div></div>
   <div id="banner"></div>
 </div>
 
@@ -381,6 +404,7 @@ label.btn{position:relative;cursor:pointer}
 
   <button type="button" class="toggle" id="btn-dog" aria-pressed="false">Chien : il se réveille et vous chasse</button>
   <button type="button" class="toggle" id="btn-combat" aria-pressed="false">Combat : désactivé</button>
+  <button type="button" class="toggle" id="btn-liv" aria-pressed="false" hidden title="Expérimental : un service de cinq minutes, des commandes à prendre devant de vrais restaurants et à livrer à de vraies adresses, en drone ou en trottinette">Livraison (expérimental) : désactivée</button>
   <button type="button" class="toggle" id="btn-amb" aria-pressed="true" hidden title="Heure et météo tirées au hasard à chaque vol ; L en jeu pour en changer. Désactivée : rendu plus léger">Ambiance : aléatoire</button>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
   <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
@@ -1184,7 +1208,7 @@ const store = {
 const savedCraft = store.get('drone-bureau-engin');
 const settings = {
   craft: savedCraft === 'plane' || savedCraft === 'car' ? savedCraft : 'quad', mode: 'assist', planeMode: store.get('drone-bureau-avion') === 'mouse' ? 'mouse' : 'keys',
-  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', muted: false, volume: (() => { const v = parseFloat(store.get('drone-bureau-volume')); return v >= 0 && v <= 1 ? v : 0.8; })(), dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui', streetNames: store.get('drone-bureau-rues') !== 'non',
+  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', delivery: store.get('drone-bureau-livraison-on') === 'oui', muted: false, volume: (() => { const v = parseFloat(store.get('drone-bureau-volume')); return v >= 0 && v <= 1 ? v : 0.8; })(), dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui', streetNames: store.get('drone-bureau-rues') !== 'non',
 };
 const isPlane = () => settings.craft === 'plane', isCar = () => settings.craft === 'car';
 const viewOf = () => (isPlane() ? settings.camPlane : isCar() ? settings.camCar : settings.cam);
@@ -1210,6 +1234,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyN') toggleSound();
   else if (e.code === 'KeyB' && isCar() && game.state === 'play') sfx.bell();
   else if (e.code === 'KeyL' && world.city && game.state === 'play') nextAmbiance(true);
+  else if (e.code === 'KeyK' && game.state === 'play' && livOn()) { livReset(); toast('Nouveau service : cinq minutes'); }
   else if (e.code === 'KeyR' && game.state === 'play') respawnDrone();
   else if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') openMenu('pause'); else if (game.state === 'paused') resumeGame(); }
 });
@@ -1533,11 +1558,12 @@ function placeDrone(pos, yaw, onGround) {
 }
 function crashDrone() {
   if (drone.state !== 'fly') return;
-  drone.state = 'crash'; drone.t = 0; drone.thrust = 0; game.crashes++;
+  drone.state = 'crash'; drone.t = 0; drone.thrust = 0; game.crashes++; livKnock(true);
   drone.spin.set(rand(-12, 12), rand(-6, 6), rand(-12, 12));
   sfx.crash(); flashStatic(0.9); showBanner('Crash', isPlane() ? 'Avion au tapis' : 'Signal perdu', 1.4);
 }
 function respawnDrone() {
+  if (livOn() && liv.hasSafe) { placeDrone(isCar() ? _v.set(liv.safe.x, world.groundAt(liv.safe.x, liv.safe.z), liv.safe.z) : liv.safe, liv.safeYaw, isCar()); game.prev.copy(drone.pos); return; }     // on a delivery: back where the craft last was whole, not at the start
   const cp = game.next > 0 && world.gates[game.next - 1], nx = world.gates[game.next];
   if (cp) placeDrone(isCar() ? _v.set(cp.pos.x, 0, cp.pos.z) : cp.pos, nx ? Math.atan2(-(nx.pos.x - cp.pos.x), -(nx.pos.z - cp.pos.z)) : drone.yaw, isCar());
   else placeDrone(world.spawn.pos, world.spawn.yaw, true);
@@ -3357,7 +3383,7 @@ function fireWanted() {
   } catch { /* blocked */ }
   return { want, tilt };
 }
-canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && settings.combat && game.state === 'play') cannon.mouseDown = true; });
+canvas.addEventListener('mousedown', (e) => { if (e.button === 0 && (settings.combat || livOn()) && game.state === 'play') cannon.mouseDown = true; });
 window.addEventListener('mouseup', (e) => { if (e.button === 0) cannon.mouseDown = false; });
 
 /* ---- target drones, in waves */
@@ -3495,7 +3521,7 @@ function updateCannon(h) {
     cannon.cd -= h; const inp = fireWanted();
     cannon.tilt = clamp(cannon.tilt + inp.tilt * 0.9 * h, -0.35, 0.7);
     findLock();
-    if (inp.want && cannon.cd <= 0 && drone.state === 'fly') { fire(); cannon.cd = FIRE_CD; }
+    if (inp.want && cannon.cd <= 0 && drone.state === 'fly' && !liv.fireHeld && !(livOn() && (liv.state === 'drop' || liv.shot))) { fire(); cannon.cd = FIRE_CD; }      // with a bag on board the trigger throws the bag (Livraison)
     cannon.comboT -= h; if (cannon.comboT <= 0 && cannon.combo) { cannon.combo = 0; updateCombatHud(); }
     if (cannon.waveT > 0) { cannon.waveT -= h; if (cannon.waveT <= 0) spawnWave(); }
   } else cannon.mouseDown = false;
@@ -3995,6 +4021,7 @@ function trottScore(pts, what, chain = true) {                                  
   const el = $('style'); if (el) { $('style-pts').textContent = String(T.style); $('style-what').textContent = `${what} +${pts * T.combo}`; $('style-combo').textContent = T.combo > 1 ? `×${T.combo}` : ''; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
 }
 function trottOuch(impact) {                                                           // head on into something solid
+  livKnock(impact > 3);
   const d = drone; if (d.t - (d.ouchT ?? -9) < 0.8 && d.t >= (d.ouchT ?? 0)) return; d.ouchT = d.t; d.stumble = 1; trott.combo = 0; d.shake = Math.max(d.shake, 0.6); sfx.oops();
   if (game.state === 'play') showBanner('Aïe !', 'Ça, ça ne bouge pas', 800, 'bad');
 }
@@ -4527,7 +4554,7 @@ function updateFete(dt) {
   F.stacks.forEach((m) => { const s = 1 + 0.035 * kick; m.scale.set(s, 1, s); });
   if (F.mats) { const night = amb.uni.uNight.value, wash = [0xff5fa8, 0x35b8ff, 0xffd23a, 0x7dff9b, 0xff7a3d, 0xb38bff][((bar >> 1) % 6 + 6) % 6]; for (const m of F.mats) { m.emissive.setHex(wash); m.emissiveIntensity = night * (0.1 + 0.22 * kick); } }      // after dark the stage lights wash over the crowd, a colour every two bars
   if (F.dj) { F.dj.position.y = 0.8 / city.col.S + Math.abs(Math.sin(Math.PI * F.beat)) * 0.012; F.dj.arms[0].rotation.x = -1.1 + Math.sin(F.beat * Math.PI * 0.5) * 0.25; F.dj.arms[1].rotation.x = (bar % 4 === 3 ? -2.7 : -1.1) + Math.sin(F.beat * Math.PI) * 0.2; }
-  if (playing && d < 60 && performance.now() - F.said > 120000) { F.said = performance.now(); showBanner('La Friche', 'Sur le toit : Mad Rey, « Double Jeu »', 2600); }
+  if (playing && d < 60 && performance.now() - F.said > 120000) { F.said = performance.now(); showBanner('La Friche', 'Sur le toit : Mad Rey, « Double Jeu »', 3.2); }
 }
 
 /* ------------------------------------------------------------------ the bonfire of La Plaine
@@ -4580,14 +4607,14 @@ function feuBlocks(p) {                                                         
 }
 function feuHit(p) {                                                                 // called for every shell that goes off
   const F = feu; if (!F.key || F.show > 0 || F.cool > 0) return; const dx = p.x - F.pos.x, dz = p.z - F.pos.z, S = city.col.S; if (Math.hypot(dx, dz) > (FEU.R + 2.2) / S || p.y > F.pos.y + FEU.H / S || p.y < F.pos.y - 1) return;
-  F.show = 11; F.next = 0.2; F.finale = false; showBanner('Ça pète sur la Plaine !', 'Feu d\'artifice', 2600, 'good'); if (settings.combat) { cannon.score += 500; updateCombatHud(); }
+  F.show = 11; F.next = 0.2; F.finale = false; showBanner('Ça pète sur la Plaine !', 'Feu d\'artifice', 3.2, 'good'); if (settings.combat) { cannon.score += 500; updateCombatHud(); }
 }
 function updateFeu(dt) {
   buildFeu(); const F = feu; if (!F.key) return;
   const d = camera.position.distanceTo(F.pos), S = city.col.S, playing = game.state === 'play' || game.state === 'replay'; F.g.visible = d < 260; F.cool = Math.max(0, F.cool - dt);
   musicLoop(FEU_M, F, F.pos, d, playing, dt); const kick = F.src ? Math.pow(1 - (F.beat % 1), 2) : 0;                // the flames take the beat of the track
   F.uni.uPower.value = damp(F.uni.uPower.value, (F.show > 0 ? 1.6 : 1) + 0.22 * kick, 12, dt);
-  if (playing && d < 50 && performance.now() - F.said > 120000) { F.said = performance.now(); showBanner('La Plaine', 'Autour du feu : Casual Gabberz, Paul Seul — « Amoureuse » (Von Bikräv remix)', 2600); } if (F.glow) F.glow.material.opacity = (0.4 + 0.12 * Math.sin(performance.now() * 0.021) + 0.08 * Math.sin(performance.now() * 0.057)) * (amb.uni.uNight.value > 0.5 ? 1.6 : 0.8) * F.uni.uPower.value;
+  if (playing && d < 50 && performance.now() - F.said > 120000) { F.said = performance.now(); showBanner('La Plaine', 'Autour du feu : Casual Gabberz, Paul Seul — « Amoureuse » (Von Bikräv remix)', 3.6); } if (F.glow) F.glow.material.opacity = (0.4 + 0.12 * Math.sin(performance.now() * 0.021) + 0.08 * Math.sin(performance.now() * 0.057)) * (amb.uni.uNight.value > 0.5 ? 1.6 : 0.8) * F.uni.uPower.value;
   if (playing && d < 28 && (F.crack -= dt) <= 0) { F.crack = 0.06 + Math.random() * 0.22; const k = 1 - d / 28; thud(0.05 * k + 0.02 * k * Math.random(), 0.05 + Math.random() * 0.08, 900 + Math.random() * 2600, 'bandpass'); if (Math.random() < 0.3) thud(0.07 * k, 0.5, 240, 'lowpass'); }   // crackle, and the roar underneath
   if (F.show <= 0 && !F.live) { if (F.pts) F.pts.visible = false; return; }
   if (!F.pts) { F.P = new Float32Array(F.n * 3); F.V = new Float32Array(F.n * 3); F.C = new Float32Array(F.n * 3); F.B = new Float32Array(F.n * 3); F.L = new Float32Array(F.n * 3); const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(F.P, 3)); geo.setAttribute('color', new THREE.BufferAttribute(F.C, 3));
@@ -4723,6 +4750,182 @@ function buildLongchampWing(M, g, K) {
   box(g, 11, 0.6, 2.2, 0, yc, cs * 20, sm);
   capsule(M, -L / 2 + wB / 2, zB, L / 2 - wB / 2, zB, -sink - 1, yr, wB / 2 + 0.3); capsule(M, 0, cs * 12, 0, cs * 15, -sink - 1, ye + 4, 6.2);
   for (const sx of [-1, 1]) capsule(M, sx * (L / 2 - 6.5), -cs * 14, sx * (L / 2 - 6.5), -cs * 17, -sink - 1, ye + 1.5, 5.6);
+}
+
+/* ------------------------------------------------------------------ Livraison (experimental)
+   A five-minute shift as a courier, by drone or by scooter: an order names a real restaurant of the level (OpenStreetMap) and a real
+   address (Base Adresse Nationale). Each has a zone on the roadway in front of it: stop in the first to take the bag, in the second
+   to hand it over. The clock of the order starts at the pick-up; the fare is a base, the distance, and a tip that melts with the
+   delay and with every knock the bag takes. Deliveries in a row on time raise the fares. The best shift of each craft is kept. */
+const LIV = { SHIFT: 300, RZ: 3.4, HOLD: 0.55, THROW: 14, KINDS: ['Restaurant', 'Snack', 'Café', 'Bar', 'Pub', 'Glacier', 'Boulangerie', 'Pâtisserie'], PICK: 0xff7a1a, DROP: 0x35d07f };
+GAME_KEYS.add('KeyK');
+const liv = { ready: false, key: '', restos: [], segs: null, state: 'off', order: null, clock: LIV.SHIFT, started: false, last: false, over: false, earned: 0, n: 0, streak: 0, hold: 0, t: 0, dmg: 0, dmgCd: 0,
+  safe: new V3(), safeYaw: 0, safeT: 0, hasSafe: false, zone: null, zoneAt: new V3(), pkg: null, best: 0, sig: '', shot: null, fly: null, arc: null, arcOn: false, fireWas: false, pop: 0, longest: 0, a: new V3(), b: new V3() };
+const eur = (v) => v.toFixed(2).replace('.', ',') + ' €', mmss = (t) => { t = Math.max(0, Math.ceil(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+const livOn = () => settings.delivery && world.city && !world.monde && liv.ready && !isPlane();
+const livRecKey = () => `${world.cityId || 'ville'}:${settings.craft}`;
+function livRecords() { try { return JSON.parse(store.get('drone-bureau-livraison') || '{}') || {}; } catch { return {}; } }
+
+/* what the level offers: its restaurants (pack) and its roadways, as segments [ax, az, bx, bz, width in metres] */
+function livPrepare() {
+  const key = world.city && !world.monde && city.data ? city.key : ''; if (key === liv.key) return; liv.key = key; liv.ready = false; liv.restos = []; liv.segs = null; if (!key || !streetView.ix) return;
+  const H = city.data.head, S = city.col.S, seg = [];
+  for (const r of H.roads || []) for (let i = 0; i < r.pts.length - 1; i++) seg.push(r.pts[i][0], r.pts[i][1], r.pts[i + 1][0], r.pts[i + 1][1], r.w || 5);
+  liv.segs = new Float32Array(seg); liv.restos = (H.restos || []).map(([x, z, kind, name]) => ({ x: x / S, z: z / S, kind, name, zone: undefined }));
+  liv.ready = seg.length > 0 && streetView.ix.A.length > 0;
+}
+function livInPlay(x, z) {
+  const H = city.data.head, m = 12 / city.col.S, inb = (b) => b && x > b[0] + m && x < b[2] - m && z > b[1] + m && z < b[3] - m, wb = world.bounds;
+  return H.box ? inb(H.box) || inb(H.box2) : x > wb.min.x + m && x < wb.max.x - m && z > wb.min.z + m && z < wb.max.z - m;
+}
+/* the spot on the roadway in front of a door: on the nearest street, on the door's side of it */
+function livStreet(x, z) {
+  const S = city.col.S, G = liv.segs; let best = 60 / S, px = 0, pz = 0, w = 5;
+  for (let i = 0; i < G.length; i += 5) {
+    const ax = G[i], az = G[i + 1], ex = G[i + 2] - ax, ez = G[i + 3] - az, L2 = ex * ex + ez * ez || 1e-9, t = clamp(((x - ax) * ex + (z - az) * ez) / L2, 0, 1), qx = ax + ex * t, qz = az + ez * t, d = Math.hypot(x - qx, z - qz);
+    if (d < best) { best = d; px = qx; pz = qz; w = G[i + 4]; }
+  }
+  if (best >= 60 / S) return null;
+  const dx = x - px, dz = z - pz, d = Math.hypot(dx, dz) || 1, off = Math.max(0, Math.min(d - 2.5 / S, (w / 2 - 1.3) / S));
+  for (const k of [1, 0.5, 0]) { const zx = px + dx / d * off * k, zz = pz + dz / d * off * k, gy = world.groundAt(zx, zz); if (livInPlay(zx, zz) && !pointBlocked(zx, gy + 0.3, zz) && !pointBlocked(zx, gy + 0.9, zz)) return { x: zx, z: zz, y: gy }; }
+  return null;
+}
+function livAddress(i) { const X = streetView.ix, A = X.A, s = A[i * 4 + 3] & 4095; return `${A[i * 4 + 2]}${REP_LABEL[(A[i * 4 + 3] >> 12) & 7]} ${X.names[s]}`; }
+
+/* ---- the zone: a ring on the ground, a column of light seen from afar, a sign with the name */
+function livZone(z, kind, text) {
+  if (liv.zone) { disposeTree(liv.zone); scene.remove(liv.zone); liv.zone = null; } if (!z) return;
+  const S = city.col.S, u = 1 / S, col = kind === 'pick' ? LIV.PICK : LIV.DROP;
+  const g = liv.zone = new THREE.Group(); g.position.set(z.x, z.y, z.z); liv.zoneAt.set(z.x, z.y + 1.5 * u, z.z);
+  const ring = new THREE.Mesh(new THREE.RingGeometry((LIV.RZ - 0.45) * u, LIV.RZ * u, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95, depthWrite: false, fog: false })); ring.position.y = 0.06 * u;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry((LIV.RZ - 0.45) * u, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, depthWrite: false, fog: false })); disc.position.y = 0.05 * u;
+  const fill = new THREE.Mesh(new THREE.CircleGeometry((LIV.RZ - 0.45) * u, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, fog: false })); fill.position.y = 0.07 * u; fill.scale.setScalar(0.001);
+  const beamG = new THREE.CylinderGeometry(LIV.RZ * 0.22 * u, LIV.RZ * 0.62 * u, 46 * u, 24, 1, true); beamG.translate(0, 23 * u, 0);
+  const beam = new THREE.Mesh(beamG, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  const c = newCanvas(640, 160), x = c.getContext('2d'); x.fillStyle = 'rgba(12,24,34,0.88)'; x.beginPath(); x.roundRect(4, 4, 632, 152, 28); x.fill(); x.lineWidth = 8; x.strokeStyle = '#' + col.toString(16).padStart(6, '0'); x.stroke();
+  x.fillStyle = '#' + col.toString(16).padStart(6, '0'); x.font = '700 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(kind === 'pick' ? 'RETRAIT' : 'LIVRAISON', 320, 46);
+  x.fillStyle = '#f3efe4'; let fs = 62; x.font = `800 ${fs}px system-ui, sans-serif`; while (x.measureText(text).width > 590 && fs > 26) { fs -= 4; x.font = `800 ${fs}px system-ui, sans-serif`; } x.fillText(text, 320, 106);
+  const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: toTex(c, true, false), transparent: true, depthTest: false, fog: false })); sign.scale.set(11 * u, 2.75 * u, 1); sign.position.y = 9.5 * u; sign.renderOrder = 20;
+  for (const m of [ring, disc, fill, beam, sign]) { m.userData.noAO = true; m.renderOrder = m.renderOrder || 8; g.add(m); } g.userData = { ring, fill, beam, sign }; scene.add(g);
+}
+function livPackage(on) {
+  if (!liv.pkg) { const g = liv.pkg = new THREE.Group(), bag = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.046, 0.04), new THREE.MeshStandardMaterial({ color: 0xc9a26b, roughness: 0.9 })), band = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.012, 0.042), new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.6, emissive: 0x7a3000, emissiveIntensity: 0.6 })); band.position.y = 0.006; bag.castShadow = true; g.add(bag, band); drone.group.add(g); }
+  liv.pkg.visible = !!on; if (isCar()) liv.pkg.position.set(0, 0.012, 0.075); else liv.pkg.position.set(0, -0.036, 0);
+}
+
+/* ---- orders */
+function livNewOrder(quiet) {
+  const car = isCar(), S = city.col.S, p = drone.pos, X = streetView.ix, A = X.A, na = A.length / 4, R = liv.restos;
+  const [p0, p1] = car ? [70, 380] : [90, 520], [d0, d1] = car ? [220, 620] : [300, 950]; let from = null;
+  for (const wide of [1, 1.8, 4]) {                                                              // a kitchen at the right distance; wider if the neighbourhood has none
+    const pool = R.filter((r) => { const d = Math.hypot(r.x - p.x, r.z - p.z) * S; return d > p0 / wide && d < p1 * wide && r.zone !== false && r !== liv.lastFrom; });
+    for (let k = 0; k < 14 && pool.length && !from; k++) { const r = pool.splice((Math.random() * pool.length) | 0, 1)[0]; if (r.zone === undefined) r.zone = livStreet(r.x, r.z) || false; if (r.zone) from = { name: r.name, kind: LIV.KINDS[r.kind] || 'Restaurant', zone: r.zone, r }; }
+    if (from) break;
+  }
+  for (let k = 0; k < 200 && !from; k++) { const i = (Math.random() * na) | 0, x = A[i * 4] / 2 / S, z = A[i * 4 + 1] / 2 / S, d = Math.hypot(x - p.x, z - p.z) * S; if (d < p0 || d > p1 * 2.5) continue; const zn = livStreet(x, z); if (zn) from = { name: livAddress(i), kind: 'Cuisine', zone: zn }; }   // a level without restaurants: an address plays the kitchen
+  let to = null;
+  for (let k = 0; k < 400 && from && !to; k++) { const i = (Math.random() * na) | 0, x = A[i * 4] / 2 / S, z = A[i * 4 + 1] / 2 / S, d = Math.hypot(x - from.zone.x, z - from.zone.z) * S; if (d < d0 || d > d1 * (k > 250 ? 2 : 1)) continue; const zn = livStreet(x, z); if (zn) to = { label: livAddress(i), zone: zn }; }
+  if (!from || !to) { liv.order = null; liv.state = 'none'; livZone(null); return; }
+  const dist = Math.hypot(to.zone.x - from.zone.x, to.zone.z - from.zone.z) * S, route = dist * (car ? 1.35 : 1.08), par = route / (car ? 7.8 : 12.5) + 8, km = route / 1000;
+  liv.lastFrom = from.r || null; liv.order = { from, to, dist, route, par, base: 2.5 + 1.3 * km, tipMax: 2 + 2 * km }; liv.state = 'pick'; liv.hold = 0; liv.t = 0; liv.dmg = 0; livPackage(false); livZone(from.zone, 'pick', from.name);
+  const what = `à livrer : ${to.label} · ${Math.round(route / 10) * 10} m · jusqu'à ${eur((liv.order.base + liv.order.tipMax + 1.5) * livMult())}`;
+  if (quiet) toast(`Commande : ${from.name} — ${what}`); else { showBanner(`${from.kind} · ${from.name}`, what, 3.2); blip(880, 0.09, 'triangle', 0.16); blip(1175, 0.12, 'triangle', 0.16, 0, 0.1); }
+}
+const livMult = () => 1 + 0.05 * Math.min(5, liv.streak);
+function livFare(o, t, dmg) { const late = t / o.par, tip = o.tipMax * clamp((1.6 - late) / 0.6, 0, 1) * Math.max(0, 1 - 0.34 * dmg), express = late <= 0.75 && !dmg ? 1.5 : 0; return { tip, express, total: (o.base + tip + express) * livMult(), late }; }
+function livReset() {
+  livPrepare(); Object.assign(liv, { state: 'off', order: null, clock: LIV.SHIFT, started: false, last: false, over: false, earned: 0, n: 0, streak: 0, hold: 0, t: 0, dmg: 0, hasSafe: false, lastFrom: null, sig: '', shot: null, fireWas: true, longest: 0 }); if (liv.fly) liv.fly.visible = false; if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; }
+  livZone(null); if (liv.pkg) liv.pkg.visible = false; world.gateGroup.visible = !livOn(); liv.best = livRecords()[livRecKey()] || 0;
+  if (livOn()) livNewOrder();
+}
+function livEnd() {
+  liv.over = true; liv.state = 'over'; liv.order = null; livZone(null); livPackage(false); const rec = livRecords(), k = livRecKey(), best = rec[k] || 0, isRec = liv.earned > best + 0.005;
+  if (isRec) { rec[k] = Math.round(liv.earned * 100) / 100; store.set('drone-bureau-livraison', JSON.stringify(rec)); liv.best = rec[k]; }
+  showBanner(`Fin du service · ${eur(liv.earned)}`, `${liv.n} livraison${liv.n > 1 ? 's' : ''} · ${liv.n ? eur(liv.earned / liv.n) : eur(0)} par course${isRec ? ' · record !' : best ? ` · record ${eur(best)}` : ''} — K : nouveau service`, 9, isRec ? 'good' : '');
+  [523, 659, 784, 1047, 1319].forEach((f, i) => blip(f, 0.16, 'triangle', 0.14, 0, i * 0.09));
+}
+/* a knock on the way: the bag suffers and the tip with it */
+function livKnock(hard) { if (!livOn() || liv.state !== 'drop' || liv.dmgCd > 0) return; liv.dmg = Math.min(3, liv.dmg + (hard ? 2 : 1)); liv.dmgCd = 1.2; toast(liv.dmg >= 3 ? 'Colis en miettes : plus de pourboire' : 'Colis secoué : le pourboire fond'); }
+
+/* ---- per physics step */
+function updateDelivery(h) {
+  if (liv.fireHeld && !fireWanted().want) liv.fireHeld = false;
+  if (!settings.delivery) return; livPrepare(); if (!livOn()) { if (liv.zone) livZone(null); return; }
+  const d = drone, S = city.col.S, car = isCar(), sp = d.vel.length() * S; liv.dmgCd = Math.max(0, liv.dmgCd - h);
+  if (liv.state === 'off' && !liv.over) livNewOrder();
+  if (d.state === 'fly' && (liv.safeT -= h) <= 0 && (car ? d.grounded : true) && !pointBlocked(d.pos.x, d.pos.y, d.pos.z)) { liv.safeT = 1.5; liv.safe.copy(d.pos); liv.safeYaw = d.yaw; liv.hasSafe = true; }
+  if (!liv.started && (sp > 1.5 || (!car && !d.landed))) liv.started = true;
+  if (liv.started && !liv.over) { liv.clock -= h; if (liv.clock <= 0) { liv.clock = 0; if (liv.state === 'drop') { if (!liv.last) { liv.last = true; toast('Dernière course : livrez ce colis'); } } else { livEnd(); return; } } }
+  const o = liv.order; if (!o || liv.over) return;
+  { const want = fireWanted().want; if (want && !liv.fireWas) livThrow(); liv.fireWas = want; }
+  if (liv.shot) { liv.t += h; livFlight(h); return; }
+  if (liv.state === 'drop') { liv.t += h; if (liv.t > o.par * 2.5) { liv.streak = 0; showBanner('Commande annulée', 'le client est parti', 2.2, 'bad'); blip(300, 0.3, 'sawtooth', 0.12, -120); livPackage(false); if (liv.last) { livEnd(); return; } livNewOrder(true); return; } }
+  const z = liv.state === 'pick' ? o.from.zone : o.to.zone, dh = Math.hypot(d.pos.x - z.x, d.pos.z - z.z) * S, alt = (d.pos.y - z.y) * S, inside = d.state === 'fly' && dh < LIV.RZ && alt < 5.5 && alt > -2, slow = sp < (car ? 5 : 4.2);
+  liv.hold = inside && slow ? liv.hold + h : Math.max(0, liv.hold - h * 2); liv.near = inside && !slow;
+  if (liv.zone) { const U = liv.zone.userData, k = clamp(liv.hold / LIV.HOLD, 0, 1); U.fill.scale.setScalar(Math.max(0.001, k)); }
+  if (liv.hold < LIV.HOLD) return;
+  liv.hold = 0;
+  if (liv.state === 'pick') { liv.state = 'drop'; liv.t = 0; liv.dmg = 0; livPackage(true); livZone(o.to.zone, 'drop', o.to.label); showBanner('Colis à bord', `${o.to.label} · ${mmss(o.par)} pour le pourboire entier`, 2.4, 'good'); blip(660, 0.08, 'square', 0.12); blip(990, 0.12, 'square', 0.12, 0, 0.09); return; }
+  livDeliver(0);
+}
+/* the bag is handed over (thrown from `far` metres if it came through the air): the fare falls, and the next order with it */
+function livDeliver(far) {
+  const o = liv.order, f = livFare(o, liv.t, liv.dmg), bonus = far ? clamp(far * 0.035, 0.5, 4.5) * livMult() : 0, total = f.total + bonus, z = o.to.zone, S = city.col.S;
+  liv.earned += total; liv.n++; liv.streak = f.late <= 1.6 && liv.dmg < 3 ? liv.streak + 1 : 0; livPackage(false);
+  if (far) {                                                                       // through the column: the full show
+    if (liv.zone) { if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); } liv.ghost = liv.zone; liv.zone = null; liv.ghostT = 1; liv.ghost.userData.sign.visible = false; liv.ghost.userData.fill.scale.setScalar(1); }      // the column stays a moment and flares
+    const c = new V3(z.x, z.y + 0.5, z.z), isRec = far > liv.longest + 0.5; liv.longest = Math.max(liv.longest, far);
+    showBanner(far >= 60 ? 'Dans le mille !' : far >= 30 ? 'Panier !' : 'Largué !', `+ ${eur(total)} · lancer de ${Math.round(far)} m${isRec && liv.n > 1 ? ' (record du service)' : ''} · bonus ${eur(bonus)}${f.express ? ' · express' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 3, 'good');
+    burst(fxSpark, c, 90, { speed: 4.2, life: 1.1, size: [0.05, 0.012], c0: [2.2, 1.7, 0.5], c1: [0.4, 1.4, 0.6], drag: 1.6, up: 2.2 }); for (const hgt of [5, 9, 13]) burst(fxSpark, new V3(z.x, z.y + hgt / S, z.z), 50, { speed: 3.4, life: 1.5, size: [0.07, 0.015], c0: [0.7, 2.4, 1.1], c1: [1.8, 1.5, 0.3], drag: 1.1, up: 2.0 });
+    burst(fxSpark, new V3(z.x, z.y + 2.5, z.z), 60, { speed: 2.6, life: 1.4, size: [0.04, 0.01], c0: [0.6, 2.2, 1.0], c1: [1.6, 1.4, 0.3], drag: 1.2, up: 3.2 });
+    boomLight(c, 7, 3.5); thud(0.35, 0.3, 160, 'lowpass'); [784, 988, 1175, 1568, 1976, 2349].forEach((fr, i) => blip(fr, 0.13, 'triangle', 0.15, 0, i * 0.055)); blip(3136, 0.5, 'sine', 0.09, 0, 0.36); blip(1568, 0.6, 'sine', 0.08, 0, 0.36); drone.shake = Math.max(drone.shake, 0.12);
+  } else {
+    showBanner(`+ ${eur(total)}`, `${mmss(liv.t)}${f.express ? ' · express' : f.late > 1.6 ? ' · en retard' : ''} · pourboire ${eur(f.tip + f.express)}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 2.6, f.late > 1.6 ? 'bad' : 'good');
+    [1319, 1760, 2093].forEach((fr, i) => blip(fr, 0.11, 'triangle', 0.15, 0, i * 0.07)); blip(2637, 0.3, 'sine', 0.1, 0, 0.22);
+  }
+  if (liv.last || liv.clock <= 0) { livEnd(); return; } livNewOrder(true);
+}
+/* F or the left button with a bag on board: it leaves along the line of sight, like a shell but slower. Through the column of the
+   address, anywhere along its height: delivered, with a bonus that grows with the distance of the throw. Anywhere else: lost. */
+function livThrow() {
+  const o = liv.order; if (!o || liv.state !== 'drop' || liv.shot || drone.state !== 'fly' || !liv.pkg || !liv.pkg.visible) return;
+  const dir = cannonAim(new V3()), p = muzzle(new V3());
+  if (!liv.fly) { liv.fly = liv.pkg.clone(); liv.fly.scale.setScalar(1.5); scene.add(liv.fly); }
+  liv.fireHeld = true; liv.fly.visible = true; liv.fly.position.copy(p); liv.shot = { p, v: dir.clone().multiplyScalar(LIV.THROW).addScaledVector(drone.vel, 0.6), t: 0, from: p.clone() }; livPackage(false);
+  drone.vel.addScaledVector(dir, -0.1); blip(560, 0.2, 'sine', 0.13, -300); thud(0.12, 0.12, 900, 'bandpass');
+}
+function livLost() {
+  liv.shot = null; if (liv.fly) liv.fly.visible = false; liv.streak = 0; showBanner('Raté !', 'colis perdu, commande annulée', 2.2, 'bad'); blip(300, 0.3, 'sawtooth', 0.12, -120);
+  if (liv.last || liv.clock <= 0) { livEnd(); return; } livNewOrder(true);
+}
+function livFlight(h) {
+  const s = liv.shot, z = liv.order.to.zone, S = city.col.S; s.v.y -= G * h; s.p.addScaledVector(s.v, h); s.t += h; liv.fly.position.copy(s.p); liv.fly.rotation.x += 9 * h; liv.fly.rotation.z += 6 * h;
+  const dh = Math.hypot(s.p.x - z.x, s.p.z - z.z) * S, up = (s.p.y - z.y) * S;
+  if (dh < LIV.RZ && up > -1.5 && up < 46) { const far = Math.hypot(s.from.x - z.x, s.from.z - z.z) * S; liv.shot = null; liv.fly.visible = false; livDeliver(Math.max(1, far)); return; }
+  if (s.t > 7 || s.p.y < world.groundAt(s.p.x, s.p.z) + 0.01 || pointBlocked(s.p.x, s.p.y, s.p.z)) livLost();
+}
+/* where a throw would go, drawn while the bag is on board: green when it would cross the column */
+function livArc() {
+  const show = livOn() && game.state === 'play' && liv.state === 'drop' && !liv.shot && !liv.over && drone.state === 'fly' && liv.order;
+  if (!liv.arc) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(40 * 3), 3)); liv.arc = new THREE.Line(g, new THREE.LineBasicMaterial({ color: LIV.PICK, transparent: true, opacity: 0.85, depthTest: false, fog: false })); liv.arc.frustumCulled = false; liv.arc.renderOrder = 19; liv.arc.userData.noAO = true; scene.add(liv.arc); liv.dots = new THREE.Points(g, new THREE.PointsMaterial({ color: LIV.PICK, size: 6, sizeAttenuation: false, transparent: true, opacity: 0.95, depthTest: false, fog: false })); liv.dots.frustumCulled = false; liv.dots.renderOrder = 19; liv.dots.userData.noAO = true; scene.add(liv.dots); }
+  liv.arc.visible = liv.dots.visible = !!show; liv.arcOn = false; if (!show) return;
+  const P = liv.arc.geometry.attributes.position, z = liv.order.to.zone, S = city.col.S, p = muzzle(liv.a), v = cannonAim(liv.b).multiplyScalar(LIV.THROW).addScaledVector(drone.vel, 0.6), dt = 0.07; let n = 0, hit = false;
+  for (; n < 40; n++) { P.setXYZ(n, p.x, p.y, p.z); const dh = Math.hypot(p.x - z.x, p.z - z.z) * S, up = (p.y - z.y) * S; if (dh < LIV.RZ && up > -1.5 && up < 46) { hit = true; n++; break; } if (n && (p.y < world.groundAt(p.x, p.z) || pointBlocked(p.x, p.y, p.z))) { n++; break; } v.y -= G * dt; p.addScaledVector(v, dt); }
+  P.needsUpdate = true; liv.arc.geometry.setDrawRange(0, n); liv.arc.material.color.setHex(hit ? LIV.DROP : LIV.PICK); liv.dots.material.color.setHex(hit ? LIV.DROP : LIV.PICK); liv.arcOn = hit;
+}
+/* ---- per frame: the zone breathes, the board is kept up to date */
+function updateDeliveryHud(dt) {
+  if (liv.ghost) { liv.ghostT -= dt * 0.8; const k = Math.max(0, liv.ghostT), U = liv.ghost.userData, e = 1 - k; U.beam.material.opacity = 0.75 * k; U.beam.scale.set(1 + 1.8 * e, 1 + 0.4 * e, 1 + 1.8 * e); U.ring.scale.set(1 + 3 * e, 1, 1 + 3 * e); U.ring.material.opacity = k; U.fill.material.opacity = 0.7 * k; if (k <= 0) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; } }
+  livArc(); const el = $('liv'), on = livOn() && game.state === 'play'; if (el.hidden === on) el.hidden = !on; if (!on) return;
+  if (liv.zone) { const U = liv.zone.userData, t = performance.now() * 0.001, k = 1 + 0.06 * Math.sin(t * 4); U.ring.scale.set(k, 1, k); U.beam.material.opacity = 0.13 + 0.05 * Math.sin(t * 2.3); const dc = camera.position.distanceTo(liv.zone.position), s = clamp(dc / 14, 1, 7) / city.col.S; U.sign.scale.set(11 * s, 2.75 * s, 1); U.sign.position.y = (7 + 2.5 * clamp(dc / 14, 1, 7)) / city.col.S; }
+  const o = liv.order, S = city.col.S; let step = '', name = '', sub = '', fill = 0, tone = '';
+  if (liv.over) { step = 'Service terminé'; name = eur(liv.earned); sub = 'K : nouveau service'; }
+  else if (!o) { step = 'Aucune commande'; sub = 'pas de restaurant à portée'; }
+  else if (liv.state === 'pick') { step = `Retrait · ${o.from.kind}`; name = o.from.name; sub = `puis ${o.to.label} · ${Math.round(Math.hypot(drone.pos.x - o.from.zone.x, drone.pos.z - o.from.zone.z) * S)} m${liv.near ? ' · ralentissez dans la zone' : ''}`; }
+  else { const f = livFare(o, liv.t, liv.dmg); step = liv.last ? 'Dernière course' : 'Livraison'; name = o.to.label; sub = `${mmss(liv.t)} / ${mmss(o.par)} · ${eur(f.total)}${liv.dmg ? ' · colis secoué' : ''}${liv.near ? ' · ralentissez dans la zone' : liv.shot ? ' · colis en vol' : liv.arcOn ? ' · F : lancez !' : ''}`; fill = clamp(liv.t / (o.par * 1.6), 0, 1); tone = f.late <= 0.75 ? 'fast' : f.late <= 1 ? '' : f.late <= 1.6 ? 'slow' : 'late'; }
+  const sig = `${step}|${name}|${sub}|${liv.n}|${liv.earned.toFixed(2)}|${Math.round(fill * 100)}|${tone}`; if (sig === liv.sig) return; liv.sig = sig;
+  $('liv-money').textContent = eur(liv.earned); $('liv-n').textContent = `${liv.n} livraison${liv.n > 1 ? 's' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`; $('liv-rec').textContent = liv.best ? `record ${eur(liv.best)}` : '';
+  $('liv-step').textContent = step; $('liv-name').textContent = name; $('liv-sub').textContent = sub; $('liv-fill').style.width = `${(fill * 100).toFixed(0)}%`; el.dataset.tone = tone; el.dataset.state = liv.state;
 }
 
 /* ------------------------------------------------------------------ scanned levels (experimental)
@@ -5027,7 +5230,7 @@ function syncLevelUi() {
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
+  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
@@ -5080,7 +5283,7 @@ function medalFor(t) { if (world.isScan || world.city) return null; const m = LE
 function resetRun() {
   Object.assign(game, { next: 0, time: 0, running: false, caught: 0, crashes: 0, splits: [], best: loadBest() });
   placeDrone(world.spawn.pos, world.spawn.yaw, true); game.prev.copy(drone.pos);
-  dog.held = false; placeDog(); paintGates(0); updatePips(); resetTargets();
+  dog.held = false; placeDog(); paintGates(0); updatePips(); resetTargets(); livReset();
 }
 function startHint() {
   if (!world.gates.length) return ['Vol libre', 'Aucune porte sur ce scan'];
@@ -5125,7 +5328,7 @@ function finishRun() {
   sfx.finish(); recPush(); rec.on = false; openMenu('finished');
 }
 function checkGate() {
-  const g = world.gates[game.next]; if (!g || drone.state !== 'fly') { game.prev.copy(drone.pos); return; }
+  const g = world.gates[game.next]; if (!g || drone.state !== 'fly' || livOn()) { game.prev.copy(drone.pos); return; }      // on delivery the course is closed
   const s0 = _v.copy(game.prev).sub(g.pos).dot(g.n), s1 = _v.copy(drone.pos).sub(g.pos).dot(g.n);
   if (s0 * s1 < 0) {
     const t = s0 / (s0 - s1); _v.copy(game.prev).lerp(drone.pos, t);
@@ -5166,6 +5369,11 @@ function setPlaneMode(m, quiet) {
   $('btn-inv').textContent = settings.planeUpClimbs ? 'Flèche haut : l\'avion monte' : 'Flèche haut : l\'avion pique (comme un manche)';
   if (!quiet) { labelSticks(); renderKeys(); }
 }
+function setDelivery(on) {
+  settings.delivery = on; store.set('drone-bureau-livraison-on', on ? 'oui' : 'non');
+  $('btn-liv').setAttribute('aria-pressed', String(on)); $('btn-liv').textContent = on ? 'Livraison (expérimental) : service de 5 min, drone ou trottinette' : 'Livraison (expérimental) : désactivée';
+  if (game.state !== 'play') livReset(); renderKeys();
+}
 function setCombat(on) {
   settings.combat = on; store.set('drone-bureau-combat', on ? 'oui' : 'non');
   $('btn-combat').setAttribute('aria-pressed', String(on)); $('btn-combat').textContent = on ? 'Combat : canon et drones cibles' : 'Combat : désactivé';
@@ -5195,6 +5403,7 @@ function renderKeys() {
   ];
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
+  if (settings.delivery && world.city) rows.push(['Livraison', 'S\'arrêter dans la zone orange pour prendre le colis, dans la verte pour le livrer'], ['F · clic gauche', 'Lancer le colis : livré s\'il traverse la colonne verte, bonus selon la distance'], ['K', 'Nouveau service']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
   const el = $('keys'); el.textContent = '';
   const group = (title, list) => { const g = document.createElement('div'); g.className = 'grp'; g.textContent = title; el.appendChild(g); for (const [k, v] of list) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; el.append(dt, dd); } };
@@ -5298,13 +5507,17 @@ function updatePips() {
   [...el.children].forEach((c, i) => { c.className = i < game.next ? 'done' : i === game.next ? 'next' : ''; });
 }
 /* Edge-of-screen pointer toward a world position; hidden while the target is comfortably in view. */
-function pointAt(el, pos, label) {
+/* The pointer to a target. Off screen: an arrow on a circle round the centre, towards it (a target behind the camera is given by its
+   bearing: turn that way, never the flicker of a point that projects through the eye). On screen: a marker over the target itself,
+   so that a goal hidden by buildings or lost in the distance stays shown. near: closer than this and in view, nothing is drawn. */
+function pointAt(el, pos, label, near = 0) {
   _v.copy(pos).applyMatrix4(camera.matrixWorldInverse);
-  const lim = Math.tan(camera.fov * DEG / 2) * 0.8, vis = _v.z < 0 && Math.abs(_v.y / -_v.z) < lim && Math.abs(_v.x / -_v.z) < lim * camera.aspect;
-  el.hidden = vis; if (vis) return;
-  const a = Math.atan2(_v.x, _v.y), R = Math.min(window.innerWidth, window.innerHeight) * 0.34;
-  el.style.transform = `translate(${(Math.sin(a) * R).toFixed(0)}px,${(-Math.cos(a) * R).toFixed(0)}px)`;
-  el.firstElementChild.style.transform = `rotate(${a.toFixed(2)}rad)`; el.lastElementChild.textContent = label;
+  const w = window.innerWidth, h = window.innerHeight, t = Math.tan(camera.fov * DEG / 2), front = _v.z < -0.02, sx = front ? _v.x / (-_v.z * t * camera.aspect) : 0, sy = front ? _v.y / (-_v.z * t) : 0, vis = front && Math.abs(sx) < 0.9 && Math.abs(sy) < 0.84;
+  if (vis && _v.length() < near) { el.hidden = true; return; }
+  el.hidden = false; el.classList.toggle('on', vis); el.lastElementChild.textContent = label;
+  if (vis) { el.style.transform = `translate(${(sx * w / 2).toFixed(0)}px,${(-sy * h / 2).toFixed(0)}px)`; el.firstElementChild.style.transform = 'rotate(3.1416rad)'; return; }
+  const a = front ? Math.atan2(_v.x, _v.y) : Math.atan2(_v.x, -Math.max(_v.z, 0.35 * Math.abs(_v.x), 1e-3)), R = Math.min(w, h) * 0.34;
+  el.style.transform = `translate(${(Math.sin(a) * R).toFixed(0)}px,${(-Math.cos(a) * R).toFixed(0)}px)`; el.firstElementChild.style.transform = `rotate(${a.toFixed(2)}rad)`;
 }
 const staticCtx = $('static').getContext('2d'), staticImg = staticCtx.createImageData(160, 90);
 function flashStatic(level) { if (!reduceMotion) osd.staticLvl = level; }
@@ -5337,13 +5550,15 @@ function updateHud(dt) {
     $('osd-spd').textContent = `Vit ${d.vel.length().toFixed(1)} m/s`;
   }
   $('stall').hidden = !(flying && d.stall && d.t > 1);
-  const g = world.gates[game.next];
-  if (g) pointAt($('arrow'), g.pos, `${g.pos.distanceTo(d.pos).toFixed(1)} m`); else $('arrow').hidden = true;
+  const g = world.gates[game.next], unit = world.city ? city.col.S : 1, arrow = $('arrow'), lv = livOn() && liv.zone && liv.order;
+  arrow.classList.toggle('liv', !!lv && liv.state === 'drop'); arrow.classList.toggle('pick', !!lv && liv.state === 'pick');
+  if (lv) pointAt(arrow, liv.zoneAt, `${(liv.zoneAt.distanceTo(d.pos) * unit).toFixed(0)} m`, 3);
+  else if (g && !livOn()) { const dist = g.pos.distanceTo(d.pos) * unit; pointAt(arrow, g.pos, dist < 100 ? `${dist.toFixed(1)} m` : `${dist.toFixed(0)} m`, world.city ? 12 : 2.5); } else arrow.hidden = true;
   const hunting = dog.state === 'chase' || dog.state === 'crouch' || dog.state === 'jump';
   if (hunting) pointAt($('dogarrow'), _t.set(dog.pos.x, dog.pos.y + 0.4, dog.pos.z), 'chien'); else $('dogarrow').hidden = true;
   if ((osd.t -= dt) > 0) return; osd.t = 0.08;
-  $('osd-time').textContent = fmt(game.time);
-  const total = world.gates.length; $('osd-gates').innerHTML = total ? `Porte <b>${Math.min(game.next + 1, total)}</b>/${total}` : 'Vol libre';
+  const total = world.gates.length, lvOn = livOn(); $('osd-time').textContent = lvOn ? mmss(liv.clock) : fmt(game.time); $('pips').style.visibility = lvOn ? 'hidden' : '';
+  $('osd-gates').innerHTML = lvOn ? `Service · <b>${liv.n}</b> livré${liv.n > 1 ? 's' : ''}` : total ? `Porte <b>${Math.min(game.next + 1, total)}</b>/${total}` : 'Vol libre';
   $('osd-mode').textContent = car ? 'Trottinette' : plane ? `Avion · moteur ${Math.round(d.throttle * 100)} %` : MODE_LABEL[settings.mode];
   $('osd-alt').textContent = car ? (d.drift ? 'Dérapage' : d.turbo ? 'Turbo' : '') : (world.city ? `Alt ${Math.max(0, (d.pos.y - craftR() - world.groundAt(d.pos.x, d.pos.z)) * city.col.S).toFixed(0)} m` : `Alt ${Math.max(0, d.pos.y - craftR()).toFixed(1)} m`);
   $('osd-spd').textContent = car ? `${Math.round(Math.abs(d.vF || 0) * (world.city ? city.col.S : 1) * 3.6)} km/h` : `Vit ${d.vel.length().toFixed(1)} m/s`;
@@ -5357,14 +5572,14 @@ const STEP = 1 / 120; let last = performance.now(), acc = 0;
 function tick(h) {
   if (cine.puppet) return;                     // filming: the craft is posed by hand
   updateDrone(h); checkGate(); updateCannon(h); if (game.state !== 'play') return;
-  if (!world.city || world.monde) updateDog(h); recTick(h);
+  if (!world.city || world.monde) updateDog(h); recTick(h); updateDelivery(h);
   if (!game.running && !drone.landed && world.gates.length) game.running = true;
   if (game.running) game.time += h;
 }
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
-  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt);
+  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1); let n = 0;
     while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
@@ -5412,7 +5627,7 @@ $('plane-keys').addEventListener('click', () => setPlaneMode('keys'));
 $('plane-mouse').addEventListener('click', () => setPlaneMode('mouse'));
 $('btn-inv').addEventListener('click', () => { settings.planeUpClimbs = !settings.planeUpClimbs; store.set('drone-bureau-avion-haut', settings.planeUpClimbs ? 'monte' : 'pique'); setPlaneMode(settings.planeMode); });
 $('btn-dog').addEventListener('click', () => setDogAsleep(!settings.dogAsleep));
-$('btn-combat').addEventListener('click', () => setCombat(!settings.combat));
+$('btn-combat').addEventListener('click', () => setCombat(!settings.combat)); $('btn-liv').addEventListener('click', () => setDelivery(!settings.delivery));
 $('btn-street').addEventListener('click', () => setStreetNames(!settings.streetNames));
 $('vol').value = String(Math.round(settings.volume * 100)); $('vol-out').textContent = Math.round(settings.volume * 100) + ' %';
 $('vol').addEventListener('input', (e) => setVolume(+e.target.value / 100));
@@ -5440,7 +5655,7 @@ function start(saved) {
   initFx(); buildDrone(); buildDog(); buildRoom(LEVEL_BUREAU);
   const q = store.get('drone-bureau-qualite');
   if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
-  setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setCraft(settings.craft); setStreetNames(settings.streetNames);
+  setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setDelivery(settings.delivery); setCraft(settings.craft); setStreetNames(settings.streetNames);
   Promise.all([recentsLoad(), bundledLoad()]).then(restoreLevel);
   requestAnimationFrame(frame);
 }
