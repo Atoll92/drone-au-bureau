@@ -2641,8 +2641,14 @@ function buildFacadeLibrary() {
     for (let k = 0; k < 22; k++) { const x = Math.random() * 512, g = P.A.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, 'rgba(80,70,58,0.12)'); g.addColorStop(1, 'rgba(80,70,58,0)'); P.A.fillStyle = g; P.A.fillRect(x, 0, rand(3, 14), rand(120, 512)); }
     city.tex.blind = P.done(1.6);
   }
+  { // dressed stone, for forts and towers: courses 45 cm high, joints broken from one course to the next, a few darker and paler blocks
+    const P = facadePainter(512, 512, 4, 4); wallBase(P, 4, 4, '#e9dcc4');
+    for (let r = 0; r < 9; r++) { const y = r * 4 / 9, off = (r % 2) * 0.42 + Math.random() * 0.1; P.R(0, y, 4, 0.03, 'rgba(96,80,62,0.55)', 0.25, 0.95);
+      for (let x = off; x < 4 + off; x += 0.7 + Math.random() * 0.35) { const xx = x % 4; P.R(xx, y, 0.028, 4 / 9, 'rgba(96,80,62,0.5)', 0.25, 0.95); if (Math.random() < 0.45) { const v = Math.random(); P.R(xx + 0.03, y + 0.03, Math.min(0.66, 4 - xx - 0.03), 4 / 9 - 0.03, v < 0.5 ? `rgba(120,96,70,${0.05 + v * 0.14})` : `rgba(255,246,226,${(v - 0.5) * 0.2})`); } } }
+    city.tex.stone = P.done(1.4);
+  }
   const mat = (t, extra = {}) => new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.orm, metalnessMap: t.orm, roughness: 1, metalness: 0, vertexColors: true, ...extra });
-  city.mat = { upper: mat(city.tex.upper), street: mat(city.tex.street), blind: mat(city.tex.blind) };
+  city.mat = { upper: mat(city.tex.upper), street: mat(city.tex.street), blind: mat(city.tex.blind), stone: mat(city.tex.stone) };
   ambWindows(city.mat.upper, [4, 1], 0.1); ambWindows(city.mat.street, [4, 1], 0.6); ambWindows(city.mat.blind, null, 0.1);                 // at night a share of the windows is lit, bay by bay
 }
 
@@ -2770,7 +2776,7 @@ function buildCity(D, opt = {}) {
     const coarse = addTiled(G, far, mat, false, true, TILES, hg, false); addLod(G, addTiled(G, geo, mat, false, true, TILES, hg, false), coarse, TILES, hg, LODD); }
 
   // ---- walls
-  const W = { upper: { p: [], n: [], u: [], c: [] }, street: { p: [], n: [], u: [], c: [] }, blind: { p: [], n: [], u: [], c: [] } }, segs = [], col = new THREE.Color();
+  const W = { upper: { p: [], n: [], u: [], c: [] }, street: { p: [], n: [], u: [], c: [] }, blind: { p: [], n: [], u: [], c: [] }, stone: { p: [], n: [], u: [], c: [] } }, segs = [], col = new THREE.Color();
   const quad = (o, ax, az, bx, bz, y0, y1, nx, nz, u0, u1, v0, v1, k) => {
     if (mute) return;                                                      // a landmark with its own model: the walls still stop the drone, they are not drawn
     if (cuts) { const rs = cutRects(ax, az, bx, bz, y0, y1, cuts); if (rs.length !== 1 || rs[0][0] > 0 || rs[0][1] < 1 || rs[0][2] > y0 || rs[0][3] < y1) {
@@ -2795,6 +2801,7 @@ function buildCity(D, opt = {}) {
   Bs.forEach((b, bi) => {
     if (gone.has(bi)) return; mute = ghost.has(bi);
     col.set(CITY_PALETTE[(bi * 7 + (bi >> 3)) % CITY_PALETTE.length]); const tone = 0.9 + rnd() * 0.16; col.multiplyScalar(tone);
+    const fort = b.usage === 3; if (fort) col.set(0xf0dcbc).multiplyScalar(0.94 + (tone - 0.9) * 0.6);          // forts, towers: bare stone, no windows
     b.rings.forEach((ring, ri) => { for (let i = 0; i < ring.length; i++) {
       const [ax, az, fl] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], ex = bx - ax, ez = bz - az, L = Math.hypot(ex, ez);
       if (L < 1e-4 || (fl & 2)) continue;
@@ -2803,6 +2810,7 @@ function buildCity(D, opt = {}) {
       if (cuts) for (const [ta, tb, ya, yb] of cutRects(ax, az, bx, bz, y0, top, cuts)) segs.push([ax + ex * ta, az + ez * ta, ax + ex * tb, az + ez * tb, ya, yb]);
       else segs.push([ax, az, bx, bz, y0, top]);
       const Lm = L * S, Hm = (top - gm) * S;
+      if (fort) { quad(W.stone, ax, az, bx, bz, y0, top, nx, nz, 0, Lm / 4, y0 * S / 4, top * S / 4, 1); continue; }
       if ((fl & 1) || Lm < 1.7 || Hm < 2.6) { quad(W.blind, ax, az, bx, bz, y0, top, nx, nz, 0, Lm / 4, y0 * S / 4, top * S / 4, 0.96); continue; }
       const street = !!(fl & 4) && Hm > 6.5, corn = 0.45, gf = street ? Math.min(4.0, Hm * 0.45) : 0, est = Math.max(1, Math.round((Hm - gf - corn) / 3.25));
       const nf = b.floors && Math.abs(b.floors - (street ? 1 : 0) - est) <= 1 ? Math.max(1, b.floors - (street ? 1 : 0)) : est, u0 = Math.floor(rnd() * 4) / 4;
@@ -2841,7 +2849,31 @@ function buildCity(D, opt = {}) {
     ambWindows(m, null, 0.16); addTiled(G, geo, m, true, true, TILES, hg); city.photoMesh[pg] = { material: m };
   });
   city.photoQuads = nPhoto;
-  for (const k of ['upper', 'street', 'blind']) {
+  // ramparts (head.walls: the line of each wall, its foot and its top): a battered stone wall on a sloping base, a parapet, a walk behind it.
+  // The ground grid alone turns such a wall into a ramp of smeared photo; the wall stands in front of that ramp and hides it.
+  if (Hd.walls) { mute = false; col.set(0xf4dcc0);
+    const strip = (A, B, U, flip) => { const P = flip ? [B[0], A[0], A[1], B[1]] : [A[0], B[0], B[1], A[1]], T = flip ? [U[1], U[0], U[3], U[2]] : U;
+      const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]], N = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(N[0], N[1], N[2]) || 1, k = 0.9 + 0.1 * Math.abs(N[1] / l);
+      for (const i of [0, 1, 2, 0, 2, 3]) { W.stone.p.push(P[i][0], P[i][1], P[i][2]); W.stone.n.push(N[0] / l, N[1] / l, N[2] / l); W.stone.c.push(col.r * k, col.g * k, col.b * k); W.stone.u.push(T[i][0], T[i][1]); } };
+    for (const [closed, ...V0] of Hd.walls) {
+      let V = V0.map(([x, z, b, t]) => ({ x: x / S, z: z / S, b: b / S, t: t / S })); const n = V.length, ns = closed ? n : n - 1; if (n < 2) continue;
+      const sn = (i) => { const a = V[i], b = V[(i + 1) % n], ex = b.x - a.x, ez = b.z - a.z, L = Math.hypot(ex, ez) || 1; return [-ez / L, ex / L, L]; };
+      let vote = 0; for (let i = 0; i < ns; i++) { const a = V[i], b = V[(i + 1) % n], [nx, nz, L] = sn(i), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; vote += (groundAt(mx - nx * 4 / S, mz - nz * 4 / S) - groundAt(mx + nx * 4 / S, mz + nz * 4 / S)) * L; }
+      if (vote < 0) V.reverse();                                            // from here on the low side is to the left of the line: the wall faces it
+      const N = []; for (let i = 0; i < ns; i++) N.push(sn(i));
+      let u = 0; const VV = V.map((v, i) => { const a = N[closed ? (i - 1 + ns) % ns : Math.max(0, i - 1)], b = N[closed ? i % ns : Math.min(ns - 1, i)]; let nx = a[0] + b[0], nz = a[1] + b[1]; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+        const m = 1 / Math.max(0.5, nx * b[0] + nz * b[1]), H = Math.max(0.5 / S, v.t - v.b), at = (d, y) => [v.x + nx * m * d / S, y, v.z + nz * m * d / S];
+        const o = { walkIn: at(-4.2, v.t + 0.04 / S), walkOut: at(-0.5, v.t + 0.04 / S), parIn: at(-0.5, v.t + 1.0 / S), parOut: at(0.3, v.t + 1.0 / S), mid: at(0.3 + 0.08 * H * S, v.b + 0.35 * H), foot: at(3.3, v.b - 0.5 / S), t: v.t, b: v.b, H }; return o; });
+      for (let i = 0; i < ns; i++) { const a = VV[i], b = VV[(i + 1) % n], L = N[i][2] * S, u0 = u / 4, u1 = (u + L) / 4; u += L; const hv = (p) => p[1] * S / 4;
+        strip([a.foot, a.mid], [b.foot, b.mid], [[u0, hv(a.foot)], [u1, hv(b.foot)], [u1, hv(b.mid)], [u0, hv(a.mid)]]);
+        strip([a.mid, a.parOut], [b.mid, b.parOut], [[u0, hv(a.mid)], [u1, hv(b.mid)], [u1, hv(b.parOut)], [u0, hv(a.parOut)]]);
+        strip([a.parOut, a.parIn], [b.parOut, b.parIn], [[u0, 0], [u1, 0], [u1, 0.2], [u0, 0.2]]);
+        strip([a.walkOut, a.parIn], [b.walkOut, b.parIn], [[u0, 0], [u1, 0], [u1, 0.25], [u0, 0.25]], true);
+        strip([a.walkOut, a.walkIn], [b.walkOut, b.walkIn], [[u0, 0], [u1, 0], [u1, 0.92], [u0, 0.92]]);
+      }
+    }
+  }
+  for (const k of ['upper', 'street', 'blind', 'stone']) {
     const o = W[k], geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
     addTiled(G, geo, city.mat[k], true, true, TILES, hg);
@@ -3079,11 +3111,16 @@ async function enterCity(which = 'marseille') {
   let zmax = 0; for (let i = 0; i < D.dsm.length; i += 7) if (D.dsm[i] > zmax) zmax = D.dsm[i];
   const C = city.col, lim = C.hg - 1.5, top = Math.max(25, (D.head.zmin - D.head.alt0 + zmax / 100) / D.head.S + 8);                     // a hill with a basilica on it needs a higher ceiling
   const bx = D.head.box, x0 = bx ? Math.max(-lim, bx[0] + 1.5) : -lim, z0 = bx ? Math.max(-lim, bx[1] + 1.5) : -lim, x1 = bx ? Math.min(lim, bx[2] - 1.5) : lim, z1 = bx ? Math.min(lim, bx[3] - 1.5) : lim;   // the playable rectangle: where the square holds real data
-  const b2 = D.head.box2, X1 = b2 ? Math.min(lim, b2[2] - 1.5) : x1;                          // an annex of real data against the east edge (Palais Longchamp): the area is an L, walls close the two corners left out
-  world.bounds.min.set(x0, C.gmin - 0.5, z0); world.bounds.max.set(X1, top, z1);
-  addCollider(x0 - 4, -50, z0 - 4, X1 + 4, top + 50, z0, true); addCollider(x0 - 4, -50, z1, X1 + 4, top + 50, z1 + 4, true);
-  addCollider(x0 - 4, -50, z0, x0, top + 50, z1, true); addCollider(X1, -50, z0, X1 + 4, top + 50, z1, true); addCollider(x0 - 4, top, z0 - 4, X1 + 4, top + 4, z1 + 4, true);
-  if (b2) { addCollider(x1 + 1.5, -50, z0, X1, top + 50, b2[1] + 1.5, true); addCollider(x1 + 1.5, -50, b2[3] - 1.5, X1, top + 50, z1, true); }
+  const ann = D.head.boxes || (D.head.box2 ? [D.head.box2] : []), east = ann.filter((b) => b[0] >= bx[2] - 1), west = ann.filter((b) => b[2] <= bx[0] + 1);   // annexes of real data against the east edge (Palais Longchamp) or the west one (MUCEM): walls close the corners left out
+  const X1 = east.length ? Math.min(lim, Math.max(...east.map((b) => b[2])) - 1.5) : x1, X0 = west.length ? Math.max(-lim, Math.min(...west.map((b) => b[0])) + 1.5) : x0;
+  world.bounds.min.set(X0, C.gmin - 0.5, z0); world.bounds.max.set(X1, top, z1);
+  addCollider(X0 - 4, -50, z0 - 4, X1 + 4, top + 50, z0, true); addCollider(X0 - 4, -50, z1, X1 + 4, top + 50, z1 + 4, true);
+  addCollider(X0 - 4, -50, z0, X0, top + 50, z1, true); addCollider(X1, -50, z0, X1 + 4, top + 50, z1, true); addCollider(X0 - 4, top, z0 - 4, X1 + 4, top + 4, z1 + 4, true);
+  for (const [side, xa, xb] of [[east, x1 + 1.5, X1], [west, X0, x0 - 1.5]]) {                 // beside an annex, the strip along the main rectangle is closed wherever no annex opens it
+    if (!side.length) continue; let z = z0;
+    for (const b of side.slice().sort((p, q) => p[1] - q[1])) { if (b[1] + 1.5 > z) addCollider(xa, -50, z, xb, top + 50, b[1] + 1.5, true); z = Math.max(z, b[3] - 1.5); }
+    if (z < z1) addCollider(xa, -50, z, xb, top + 50, z1, true);
+  }
   world.groundAt = cityGround; world.surfAt = citySurf;
   city.group.visible = true; air.group.visible = false; dog.root.visible = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; camera.far = 12000; camera.updateProjectionMatrix();
@@ -3927,6 +3964,11 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
   for (const M of list) {
     const g = new THREE.Group(), H = M.top - M.base; if (!M.ax) M.ax = [1, 0];
     if (M.type === 'lcwing') { buildLongchampWing(M, g, { std, mk, box, cyl, wall, faces, capsule, world, prism, S }); place(g, M); continue; }
+    if (M.type === 'tour') { buildTour(M, g, { std, mk, box, cyl, wall, faces, S }); place(g, M); continue; }
+    if (M.type === 'pharo') { buildPharo(M, g, { std, mk, box, cyl, wall, faces, prism, capsule, S }); place(g, M); continue; }
+    if (M.type === 'mucem') { buildMucem(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
+    if (M.type === 'villamed') { buildVillaMed(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
+    if (M.type === 'passerelle') { buildPasserelle(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
     if (M.type === 'longchamp') { buildLongchamp(M, g, { std, mk, box, cyl, wall, faces, capsule, world, S }); place(g, M); continue; }
     if (M.type === 'reformes') {
       // Saint-Vincent-de-Paul: neo-Gothic, two stone spires over the top of the Canebière
@@ -4559,7 +4601,7 @@ function updateAmbiance(dt, now) {
 const FETE = { x: 915, y: 1432, fx: -0.85, fy: -0.52, R: 250, bpm: 135, lead: 0.25, len: 128 * 60 / 135, url: 'levels/bb/friche.mp3' };   // metres in the level's frame (x east, y north); R in game units: one kilometre
 const fete = { key: '', g: null, mats: null, pos: new V3(), uni: { uBeat: { value: 0 } }, buf: null, src: null, gain: null, lp: null, pan: null, loading: false, failed: false, t0: 0, lamps: [], beams: [], stacks: [], dj: null, said: -1e9, beat: 0 };
 function buildFete() {
-  const on = world.city && !world.monde && world.cityId === 'bb' && city.data && city.data.head.half >= 1650, key = on ? 'bb' : '';
+  const on = world.city && !world.monde && (world.cityId === 'bb' || world.cityId === 'global') && city.data && city.data.head.half >= 1650, key = on ? world.cityId : '';
   if (key === fete.key) return; fete.key = key;
   if (fete.g) { disposeTree(fete.g); scene.remove(fete.g); fete.g = null; } feteStop(); fete.lamps.length = 0; fete.beams.length = 0; fete.stacks.length = 0; if (!key) return;
   const S = city.col.S, sx = FETE.x / S + city.off.x, sz = -FETE.y / S + city.off.z, y0 = citySurf(sx, sz), G_ = fete.g = new THREE.Group(), fl = Math.hypot(FETE.fx, FETE.fy), fx = FETE.fx / fl, fz = -FETE.fy / fl;
@@ -4640,9 +4682,9 @@ function updateFete(dt) {
    the fireworks: rockets leave the fire straight up and burst over the square, a finale closes the show. */
 const FEU = { x: 649, y: -264, R: 3.4, H: 15 }, FEU_M = { url: 'levels/bb/plaine.mp3', R: 125, lead: 0.25, len: 96 * 60 / 180, bpm: 180 };   // its own track, heard 500 m around                                    // metres in the level's frame; R: radius of the pyre, H: height of the flames
 const feu = { key: '', g: null, buf: null, src: null, gain: null, lp: null, pan: null, loading: false, failed: false, t0: 0, beat: 0, said: -1e9, pos: new V3(), uni: { uTime: amb.uni.uTime, uPower: { value: 1 } }, glow: null, show: 0, next: 0, finale: false, pts: null, n: 7000, head: 0, P: null, V: null, C: null, B: null, L: null, live: 0, rockets: [], crack: 0, cool: 0 };
-function feuOn() { return world.city && !world.monde && world.cityId === 'bb' && city.data && city.data.head.half >= 1650; }
+function feuOn() { return world.city && !world.monde && (world.cityId === 'bb' || world.cityId === 'global') && city.data && city.data.head.half >= 1650; }
 function buildFeu() {
-  const key = feuOn() ? 'bb' : ''; if (key === feu.key) return; feu.key = key;
+  const key = feuOn() ? world.cityId : ''; if (key === feu.key) return; feu.key = key;
   if (feu.g) { disposeTree(feu.g); scene.remove(feu.g); feu.g = null; } feteStop(feu); if (feu.pts) feu.pts.visible = false; feu.show = 0; feu.rockets.length = 0; if (!key) return;
   const S = city.col.S, u = 1 / S, x = FEU.x / S + city.off.x, z = -FEU.y / S + city.off.z, y = world.groundAt(x, z), G_ = feu.g = new THREE.Group(); G_.position.set(x, y, z); feu.pos.set(x, y, z); scene.add(G_);
   // the pyre: logs leaning on each other, pallets at the foot
@@ -4854,7 +4896,7 @@ function livPrepare() {
 }
 function livInPlay(x, z) {
   const H = city.data.head, m = 12 / city.col.S, inb = (b) => b && x > b[0] + m && x < b[2] - m && z > b[1] + m && z < b[3] - m, wb = world.bounds;
-  return H.box ? inb(H.box) || inb(H.box2) : x > wb.min.x + m && x < wb.max.x - m && z > wb.min.z + m && z < wb.max.z - m;
+  return H.box ? inb(H.box) || (H.boxes || [H.box2]).some(inb) : x > wb.min.x + m && x < wb.max.x - m && z > wb.min.z + m && z < wb.max.z - m;
 }
 /* the spot on the roadway in front of a door: on the nearest street, on the door's side of it */
 function livStreet(x, z) {
@@ -5022,6 +5064,120 @@ function updateDeliveryHud(dt) {
   const sig = `${step}|${name}|${sub}|${liv.n}|${liv.earned.toFixed(2)}|${Math.round(fill * 100)}|${tone}`; if (sig === liv.sig) return; liv.sig = sig;
   $('liv-money').textContent = eur(liv.earned); $('liv-n').textContent = `${liv.n} livraison${liv.n > 1 ? 's' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`; $('liv-rec').textContent = liv.best ? `record ${eur(liv.best)}` : '';
   $('liv-step').textContent = step; $('liv-name').textContent = name; $('liv-sub').textContent = sub; $('liv-fill').style.width = `${(fill * 100).toFixed(0)}%`; el.dataset.tone = tone; el.dataset.state = liv.state;
+}
+
+/* ------------------------------------------------------------------ the J4: MUCEM, Villa Méditerranée, the two footbridges of the Fort Saint-Jean
+   Models in real metres, in the monument's frame (+X: its front), placed by buildMonuments from the pack (OpenStreetMap outline, LiDAR heights).
+   The MUCEM is a dark glass box inside a concrete fishnet: the net wraps the two sunny sides (towards the fort and towards the channel) and the roof. */
+const mucem = { net: null, glass: null };
+function mucemNet() {                                                       // the fishnet: irregular cells with thick struts, tileable; alpha carries the holes
+  if (mucem.net) return mucem.net;
+  const N = 512, G = 7, c = newCanvas(N), x = c.getContext('2d'), im = x.createImageData(N, N), px = im.data, pts = [];
+  let s = 12345; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) pts.push([(i + 0.18 + rnd() * 0.64) / G, (j + 0.12 + rnd() * 0.76) / G]);
+  for (let yy = 0; yy < N; yy++) for (let xx = 0; xx < N; xx++) {
+    const u = xx / N, v = yy / N, ci = Math.floor(u * G), cj = Math.floor(v * G); let d1 = 9, d2 = 9;
+    for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+      const p = pts[((cj + dj + G) % G) * G + ((ci + di + G) % G)]; let dx = Math.abs(p[0] - u), dy = Math.abs(p[1] - v); if (dx > 0.5) dx = 1 - dx; if (dy > 0.5) dy = 1 - dy;
+      const d = Math.hypot(dx * 1.25, dy); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;                    // cells a little taller than wide, as on the building
+    }
+    const e = (d2 - d1) * G, k = (yy * N + xx) * 4, strut = e < 0.3, g = 52 + ((xx * 7 + yy * 13) % 9);
+    px[k] = g; px[k + 1] = g + 3; px[k + 2] = g + 7; px[k + 3] = strut ? 255 : 0;
+  }
+  x.putImageData(im, 0, 0); const t = toTex(c, true, true); t.anisotropy = ANISO; mucem.net = t; return t;
+}
+function mucemGlass(wM, hM, floors, opt = {}) {                              // a curtain wall: dark panes, floor edges, thin mullions; pale branching columns behind it when asked
+  const ppm = 10, c = newCanvas(Math.round(wM * ppm), Math.round(hM * ppm)), x = c.getContext('2d'), W = c.width, H = c.height;
+  x.fillStyle = opt.base || '#1b242c'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i * 1.6 < wM; i++) for (let f = 0; f < floors; f++) { const v = Math.random(); x.fillStyle = `rgba(${90 + v * 60 | 0},${120 + v * 60 | 0},${140 + v * 60 | 0},${0.05 + v * 0.13})`; x.fillRect(i * 1.6 * ppm, f * H / floors, 1.6 * ppm, H / floors); }
+  if (opt.trees) { x.strokeStyle = 'rgba(150,154,152,0.5)'; x.lineCap = 'round';
+    for (let u = 1.5; u < wM - 1; u += 2.6 + Math.random() * 1.6) { const lean = (Math.random() - 0.5) * 2.2, fork = hM * (0.35 + Math.random() * 0.3), X0 = u * ppm, X1 = (u + lean) * ppm;
+      x.lineWidth = 0.34 * ppm; x.beginPath(); x.moveTo(X0, H); x.lineTo(X1, H - fork * ppm); x.stroke();
+      x.lineWidth = 0.24 * ppm; for (const sgn of [-1, 1]) { x.beginPath(); x.moveTo(X1, H - fork * ppm); x.lineTo(X1 + sgn * (0.5 + Math.random() * 1.1) * ppm, 0); x.stroke(); } } }
+  x.fillStyle = 'rgba(12,14,16,0.9)'; for (let f = 1; f < floors; f++) x.fillRect(0, f * H / floors - 0.18 * ppm, W, 0.36 * ppm);
+  x.fillStyle = 'rgba(10,12,14,0.55)'; for (let u = 0; u < wM; u += 1.6) x.fillRect(u * ppm, 0, Math.max(1, 0.06 * ppm), H);
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(120,160,190,0.16)'); g.addColorStop(0.6, 'rgba(120,160,190,0)'); x.fillStyle = g; x.fillRect(0, 0, W, H);       // the sky caught high on the glass
+  const t = toTex(c, true, false); t.anisotropy = ANISO;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.16, metalness: 0.55, envMapIntensity: 1.25 });
+}
+function buildMucem(M, g, K) {
+  const { std, mk, box } = K, H = M.top - M.base, s = M.side / 2, core = Math.min(26, s - 7), net = mucemNet();
+  const conc = std(0x3d4248, 0.82), deckM = std(0x8a8c88, 0.9), dark = std(0x15181b, 0.9);
+  const lattice = (wM, hM) => { const m = new THREE.MeshStandardMaterial({ map: net.clone(), color: 0xc9cdd2, roughness: 0.85, alphaTest: 0.3, side: THREE.DoubleSide }); m.map.repeat.set(wM / 11.5, hM / 11.5); m.map.needsUpdate = true; return m; };
+  const pane = (wM, hM, mat, px, py, pz, ry, rx = 0) => { const m = mk(g, new THREE.PlaneGeometry(wM, hM), mat, px, py, pz); m.rotation.set(rx, ry, 0, 'YXZ'); return m; };
+  // the glass box inside, its lit core at night
+  const gl = mucemGlass(core * 2, H - 2.2, 3); gl.emissive = new THREE.Color(0x1c6fc4); gl.emissiveMap = gl.map; gl.emissiveIntensity = 0; amb.night.push({ mat: gl, key: 'emissiveIntensity', day: 0, night: 4 });
+  box(g, core * 2, H - 2.2, core * 2, 0, 0, 0, [gl, gl, dark, dark, gl, gl]);
+  // the two glazed sides: towards the esplanade (-X) and towards the Villa (-Z), the branching columns seen through the glass
+  const gw = mucemGlass(s * 2, H - 1.5, 3, { trees: true, base: '#202a31' });
+  pane(s * 2, H - 1.5, gw, -s, (H - 1.5) / 2, 0, -Math.PI / 2); pane(s * 2, H - 1.5, gw, 0, (H - 1.5) / 2, -s, Math.PI);
+  // the fishnet on the two other sides, and the slanting columns of the ramps behind it
+  pane(s * 2, H + 0.4, lattice(s * 2, H + 0.4), s, (H + 0.4) / 2 - 0.4, 0, Math.PI / 2); pane(s * 2, H + 0.4, lattice(s * 2, H + 0.4), 0, (H + 0.4) / 2 - 0.4, s, 0);
+  const col = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.26, 1, 6), std(0x565b60, 0.8), 64), mat4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(); let n = 0, sd = 77; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+  for (const side of [0, 1]) for (let i = 0; i < 32; i++) { const along = -s + 1.5 + (i + rnd() * 0.6) * (2 * s - 3) / 32, off = s - 1.6 - (i % 2) * 2.6, hh = H - 1.6;
+    e.set((rnd() - 0.5) * 0.3, 0, (rnd() - 0.5) * 0.3); q.setFromEuler(e); mat4.compose(new THREE.Vector3(side ? along : off, hh / 2, side ? off : along), q, new THREE.Vector3(1, hh * 1.03, 1)); col.setMatrixAt(n++, mat4); }
+  col.count = n; col.castShadow = true; g.add(col);
+  // floors of the ramps, seen through the net; the frame that holds it
+  for (const y of [H * 0.34, H * 0.67]) { box(g, s - core - 0.6, 0.3, s * 2 - 1, core + (s - core) / 2, y, 0, conc); box(g, s * 2 - 1, 0.3, s - core - 0.6, 0, y, core + (s - core) / 2, conc); }
+  for (const [px, pz] of [[s, s], [s, -s], [-s, s], [-s, -s]]) box(g, 0.7, H, 0.7, px * 0.995, 0, pz * 0.995, conc);
+  for (const y of [0, H - 0.5]) { box(g, s * 2, 0.5, 0.6, 0, y, s - 0.3, conc); box(g, s * 2, 0.5, 0.6, 0, y, -s + 0.3, conc); box(g, 0.6, 0.5, s * 2, s - 0.3, y, 0, conc); box(g, 0.6, 0.5, s * 2, -s + 0.3, y, 0, conc); }
+  // the roof: a terrace under the net, open to the sky over the sunken deck
+  const [hx0, hx1, hz0, hz1] = M.hole || [-14, 8, 8, 22];
+  box(g, s * 2 - 0.6, 0.4, s * 2 - 0.6, 0, H - 2.2, 0, deckM); box(g, hx1 - hx0, 0.3, hz1 - hz0, (hx0 + hx1) / 2, H - 1.75, (hz0 + hz1) / 2, std(0x6f6a62, 0.9));
+  const roof = (x0, x1, z0, z1) => { if (x1 - x0 < 0.5 || z1 - z0 < 0.5) return; pane(x1 - x0, z1 - z0, lattice(x1 - x0, z1 - z0), (x0 + x1) / 2, H, (z0 + z1) / 2, 0, -Math.PI / 2); };
+  roof(-s, s, -s, hz0); roof(-s, s, hz1, s); roof(-s, hx0, hz0, hz1); roof(hx1, s, hz0, hz1);
+  for (const [bx, bz, bw, bd] of [[(hx0 + hx1) / 2, hz0, hx1 - hx0, 0.3], [(hx0 + hx1) / 2, hz1, hx1 - hx0, 0.3], [hx0, (hz0 + hz1) / 2, 0.3, hz1 - hz0], [hx1, (hz0 + hz1) / 2, 0.3, hz1 - hz0]]) box(g, bw, 2.2, bd, bx, H - 2.2, bz, conc);
+}
+function buildVillaMed(M, g, K) {                                            // the Villa Méditerranée: a white C, its top floor thrown 36 m out over a basin
+  const { std, mk, box, capsule } = K, H = M.top - M.base, L = M.len, W = M.wid, back = Math.min(24, L * 0.4), th = 5.6;
+  const white = std(0xf1f0ea, 0.55), gl = mucemGlass(L - 6, 1.9, 1, { base: '#18222b' }), tip = mucemGlass(W - 5, 3.4, 1, { base: '#1d2a34' }), hall = mucemGlass(W - 8, 6.5, 1, { base: '#1f2b33' });
+  box(g, back, H, W, -L / 2 + back / 2, 0, 0, white);                                                                 // the upright part, landward
+  box(g, L, th, W, 0, H - th, 0, white);                                                                              // the flying floor
+  box(g, L - 6, 1.9, W + 0.16, 0, H - th + 1.9, 0, [white, white, white, white, gl, gl]); box(g, 0.2, 3.4, W - 5, L / 2 + 0.02, H - th + 1.1, 0, [tip, tip, white, white, white, white]);
+  box(g, 8, 6.5, W - 8, -L / 2 + back + 4, 0, 0, [hall, hall, white, white, hall, hall]);                             // the glazed hall under the overhang
+  const wat = new THREE.MeshStandardMaterial({ color: 0x1f6f7c, roughness: 0.07, metalness: 0.15, envMapIntensity: 1.3 }), basin = mk(g, new THREE.PlaneGeometry(L - back - 6, W + 6), wat, (back + 8) / 2 - 1, 0.35, 0); basin.rotation.x = -Math.PI / 2;
+  box(g, L - back - 5, 0.5, W + 7, (back + 8) / 2 - 1, -0.25, 0, std(0xc9c6bd, 0.9));
+  for (const z of [-W / 2 + 6.8, -W / 6 + 2.2, W / 6 - 2.2, W / 2 - 6.8]) capsule(M, -L / 2 + 6.8, z, -L / 2 + back - 6.8, z, -1, H + 0.3, 7);
+  for (const z of [-W / 2 + 8, -W / 6, W / 6, W / 2 - 8]) capsule(M, -L / 2 + 8, z, L / 2 - 8, z, H - th - 0.2, H + 0.3, 8.2);
+  capsule(M, -L / 2 + back + 4, -W / 2 + 8, -L / 2 + back + 4, W / 2 - 8, -1, 6.6, 4.3);
+}
+function buildPasserelle(M, g, K) {                                          // a footbridge of dark fibre concrete: one thin span, a deck between two solid parapets
+  const { std, mk, capsule } = K, L = M.len, rise = M.y1 - M.y0, ang = Math.atan2(rise, L), LL = Math.hypot(L, rise), dark = std(0x2f3237, 0.7), span = new THREE.Group();
+  span.position.set(0, M.y0, 0); span.rotation.z = ang; g.add(span);
+  const part = (w, h, d, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), dark); m.position.set(LL / 2, y, z); m.castShadow = m.receiveShadow = true; span.add(m); };
+  part(LL, 0.3, M.wid, -0.15, 0); part(LL, 1.25, 0.12, 0.475, M.wid / 2); part(LL, 1.25, 0.12, 0.475, -M.wid / 2); part(LL, 0.55, 0.5, -0.5, 0);
+  const n = Math.max(2, Math.ceil(L / 14));
+  for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, ya = M.y0 + rise * a, yb = M.y0 + rise * b; capsule(M, L * a, 0, L * b, 0, Math.min(ya, yb) - 0.9, Math.max(ya, yb) + 1.3, M.wid / 2 + 0.25); }
+}
+function buildPharo(M, g, K) {                                               // Palais du Pharo: a Second Empire U open to its garden; +X is the court side. Only its east wing lies inside the level.
+  const { std, mk, box, cyl, wall, faces, prism } = K, stone = '#e7dcc3', sm = std(0xe7dcc3), slate = std(0x59636c, 0.55, 0.2), zinc = std(0x8b949a, 0.5, 0.3), top = M.top - M.base;
+  const hc = M.eave, hw = M.weave, zw = M.zw, ww = M.ww, xb = M.xb, xf = M.xf, xw = M.xw;                              // eaves of the centre and of the wings; where the wings start (z), their width; back, front of the centre, front of the wings (x)
+  const facade = (w, h, bays, door) => { const o = [], bw = w / bays; for (let i = 0; i < bays; i++) { const c = i * bw + bw / 2; o.push([c - 0.8, 1.1, 1.6, 3.9, 'arch'], [c - 0.75, 7.2, 1.5, 3.5], [c - 0.95, 6.9, 1.9, 0.25, 'panel'], [c - 0.65, 12.7, 1.3, 2.3]); if (h > 19) o.push([c - 0.55, 16.9, 1.1, 1.7]); o.push([i * bw, 0, 0.3, h, 'panel']); }
+    if (door) o.push([w / 2 - 1.3, 0.2, 2.6, 5.2, 'door']);
+    return wall(w, h, stone, o, { ppm: 8 }); };
+  const mansard = (len, wid, h, x, y, z, inset = 1.7) => { const geo = new THREE.CylinderGeometry(Math.SQRT1_2, Math.SQRT1_2, h, 4, 1); geo.rotateY(Math.PI / 4); const p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) { const top = p.getY(i) > 0, sx = top ? (len - 2 * inset) : len, sz = top ? (wid - 2 * inset) : wid; p.setXYZ(i, p.getX(i) * sx, p.getY(i), p.getZ(i) * sz); }
+    const flat = geo.toNonIndexed(); flat.computeVertexNormals(); return mk(g, flat, [slate, zinc, zinc], x, y + h / 2, z); };
+  const cw = 2 * zw, cd = xf - xb, cx = (xb + xf) / 2, cf = facade(cw, hc, 13), cs = facade(cd, hc, 5);
+  box(g, cd, hc, cw, cx, 0, 0, faces(cs, cf, zinc, cf)); box(g, cd + 0.8, 0.5, cw, cx, hc, 0, sm); mansard(cd, cw + 2, M.ridge - hc - 0.5, cx, hc + 0.5, 0, 2.6);
+  const av = facade(2 * 9.1, hc + 1.2, 5, true), avs = facade(5.8, hc + 1.2, 1); box(g, 5.8, hc + 1.2, 18.2, xf + 2.9, 0, 0, faces(avs, av, zinc, av)); box(g, 6.6, 0.5, 19, xf + 2.9, hc + 1.2, 0, sm); prism(g, 18.2, 2.6, 6.2, xf + 2.9, hc + 1.7, 0, sm, true);
+  const nb = facade(27.6, hc, 7), nbs = facade(3.8, hc, 1); box(g, 3.8, hc, 27.6, xb - 1.9, 0, 0, faces(nbs, nb, zinc, nb)); box(g, 4.6, 0.5, 28.4, xb - 1.9, hc, 0, sm); mansard(3.8 + 4, 27.6, M.ridge - hc - 0.5, xb - 1.9 + 2, hc + 0.5, 0, 1.8);
+  const wl = xw - (xb - 3.8), wx = (xw + xb - 3.8) / 2, wf = facade(wl, hw, 11), we = facade(ww + 1.2, hw, 3);
+  for (const sz of [-1, 1]) { const z = sz * (zw + (ww + 1.2) / 2 - 0.1); box(g, wl, hw, ww + 1.2, wx, 0, z, faces(wf, we, zinc, we)); box(g, wl + 0.8, 0.55, ww + 2, wx, hw, z, sm); mansard(wl, ww + 1.2, top - hw - 0.6, wx, hw + 0.55, z, 1.9);
+    for (const dx of [-wl / 2 + 5, 0, wl / 2 - 5]) box(g, 0.9, 2.6, 1.6, wx + dx, top - 1.2, z, sm); }
+  for (const dz of [-zw + 8, -8, 8, zw - 8]) box(g, 1.6, 2.4, 0.9, cx, M.ridge - 0.6, dz, sm);
+  box(g, xw - xf + 1, 0.35, cw, (xf + xw) / 2, -0.2, 0, std(0xcfc7b4, 0.95));                                           // the court
+}
+function buildTour(M, g, K) {                                                // a fort tower: bare stone, a few slits, a corbelled wall walk and its merlons. Square (Roi René) or round (Fanal)
+  const { std, mk, box, cyl, wall, faces } = K, H = M.top - M.base, sm = std(0xe6d3b4, 0.9), stone = '#e6d3b4';
+  if (M.round) { const r = M.r, wm = wall(2 * Math.PI * r, H, stone, [0.12, 0.37, 0.62, 0.87].map((u, i) => [u * 2 * Math.PI * r, H * (0.45 + 0.12 * (i % 2)), 0.5, 2.2, 'lancet']), { ppm: 8 });
+    mk(g, new THREE.CylinderGeometry(r, r * 1.05, H, 28, 1, true), wm, 0, H / 2, 0); cyl(g, r + 0.55, r + 0.55, 1.1, 0, H - 2.0, 0, sm, 28); cyl(g, r - 0.4, r - 0.4, 0.3, 0, H - 1.1, 0, std(0xb9ad98, 0.95), 28);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, m = box(g, 1.3, 1.1, 0.55, Math.cos(a) * (r + 0.25), H - 0.9, Math.sin(a) * (r + 0.25), sm); m.rotation.y = -a + Math.PI / 2; }
+    return; }
+  const L = M.len, W = M.wid, wl = wall(L, H, stone, [[L * 0.5 - 0.3, H * 0.5, 0.6, 2.4, 'lancet'], [L * 0.28, H * 0.72, 0.5, 1.8, 'lancet']], { ppm: 8 }), ws = wall(W, H, stone, [[W * 0.5 - 0.3, H * 0.58, 0.6, 2.4, 'lancet']], { ppm: 8 });
+  box(g, L, H, W, 0, 0, 0, faces(wl, ws, sm, ws)); box(g, L + 1.1, 1.2, W + 1.1, 0, H - 2.1, 0, sm); box(g, L - 0.8, 0.3, W - 0.8, 0, H - 0.9, 0, std(0xb9ad98, 0.95));
+  for (const [len, fx, fz, alongX] of [[L, 0, W / 2 + 0.25, true], [L, 0, -W / 2 - 0.25, true], [W, L / 2 + 0.25, 0, false], [W, -L / 2 - 0.25, 0, false]]) { const n = Math.max(3, Math.round(len / 2.4));
+    for (let i = 0; i < n; i++) { const t = -len / 2 + (i + 0.5) * len / n; box(g, alongX ? 1.3 : 0.55, 1.1, alongX ? 0.55 : 1.3, alongX ? t : fx, H - 0.9, alongX ? fz : t, sm); } }
 }
 
 /* ------------------------------------------------------------------ scanned levels (experimental)
@@ -5319,7 +5475,7 @@ async function recentsAdd(file) {
 }
 function syncLevelUi() {
   const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'));
+  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB + MUCEM et fort Saint-Jean'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
@@ -5343,7 +5499,7 @@ async function restoreLevel() {
   if (!want || want === 'bureau' || failed || game.state === 'play') return;
   store.set('drone-bureau-niveau-essai', want);
   try {
-    if (want === 'marseille' || want === 'monde' || want === 'bb') await setLevel(want);
+    if (want === 'marseille' || want === 'monde' || want === 'bb' || want === 'global') await setLevel(want);
     else if (want.startsWith('lvl:')) { const i = bundled.list.findIndex((e) => e.file === want.slice(4)); if (i >= 0) await loadBundled(i); }
     else if (want.startsWith('scan:')) { const r = recents.list.find((e) => e.name === want.slice(5)); if (r) await loadScanFile(r.file); }
   } finally { store.set('drone-bureau-niveau-essai', ''); }
@@ -5357,9 +5513,9 @@ async function setLevel(id) {
     try { await new Promise((r) => setTimeout(r, 30)); await enterMonde(); syncLevelUi(); }
     catch (e) { console.error(e); scanStatus(`Le niveau Le Carton → Marseille n'a pas pu être chargé (${e.message}).`); if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
     levelBusy = false;
-  } else if (id === 'marseille' || id === 'bb') {
+  } else if (id === 'marseille' || id === 'bb' || id === 'global') {
     if (world.city && !world.monde && world.cityId === id) return;
-    levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une vingtaine de Mo)…' : 'Chargement de Marseille…');
+    levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une quarantaine de Mo)…' : id === 'global' ? 'Chargement de Marseille global (une cinquantaine de Mo)…' : 'Chargement de Marseille…');
     try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
     levelBusy = false;
