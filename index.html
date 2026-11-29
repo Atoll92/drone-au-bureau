@@ -276,6 +276,17 @@ label.btn{position:relative;cursor:pointer}
 .ptr.on span{top:-56px}
 .ptr.liv i{border-bottom-color:#35d07f}.ptr.liv span{color:#35d07f}
 .ptr.pick i{border-bottom-color:var(--gate)}.ptr.pick span{color:var(--gate)}
+
+/* the wheelie's balance: ground on the left, the fall on the right, the band to stay in */
+#wh{position:absolute;left:50%;bottom:max(118px,calc(env(safe-area-inset-bottom) + 108px));transform:translateX(-50%);display:flex;align-items:center;gap:10px;font-family:var(--font-osd);font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.6)}
+#wh[hidden]{display:none}
+#wh .wh-bar{position:relative;width:min(220px,46vw);height:10px;background:rgba(255,255,255,.2);border-radius:5px;box-shadow:0 0 0 1px rgba(0,0,0,.45)}
+#wh #wh-zone{position:absolute;top:0;bottom:0;background:rgba(53,208,127,.55);border-radius:3px}
+#wh[data-zone="1"] #wh-zone{background:#35d07f;box-shadow:0 0 10px #35d07f}
+#wh .wh-end{position:absolute;right:0;top:0;bottom:0;width:12%;background:rgba(255,90,77,.75);border-radius:0 5px 5px 0}
+#wh #wh-needle{position:absolute;top:-5px;width:4px;height:20px;margin-left:-2px;background:#fff;border-radius:2px;box-shadow:0 0 0 1px #000}
+#wh b{font-size:19px;font-weight:400;color:#ffd23a;min-width:3.2em;text-align:left}
+#wh[data-zone="1"] b{color:#7dff9b}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -319,6 +330,7 @@ label.btn{position:relative;cursor:pointer}
   <div id="stall" hidden>Décrochage</div>
   <div id="sticks" hidden><div class="sb"><i id="sb-l"></i><span>Gaz · lacet</span></div><b id="sb-thr">0 %</b><div class="sb"><i id="sb-r"></i><span>Tangage · roulis</span></div></div>
   <div id="style" hidden><span>Style</span> <b id="style-pts">0</b> <i id="style-combo"></i><small id="style-what"></small></div>
+  <div id="wh" hidden><span id="wh-name">Wheelie</span><div class="wh-bar"><i id="wh-zone"></i><i class="wh-end"></i><i id="wh-needle"></i></div><b id="wh-pts">0</b></div>
   <div id="turbo" hidden data-tier="0"><strong><b id="kmh">0</b> km/h</strong><span id="turbo-tag">Turbo</span><div class="bar"><i id="turbo-fill"></i></div><em><b></b><b></b><b></b></em></div>
   <div id="liv" hidden><div class="liv-h"><b id="liv-money">0,00 €</b><span id="liv-n"></span><span id="liv-rec"></span></div><div class="liv-o"><span id="liv-step"></span><b id="liv-name"></b><small id="liv-sub"></small></div><div class="liv-bar"><i id="liv-fill"></i></div></div>
   <div id="banner"></div>
@@ -1218,7 +1230,7 @@ const viewOf = () => (isPlane() ? settings.camPlane : isCar() ? settings.camCar 
    With pointer lock the mouse is relative; if the browser refuses the lock, the cursor's offset
    from the centre of the screen steers instead. */
 const keys = new Set();
-const input = { throttle: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, boost: 0 };
+const input = { throttle: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, boost: 0, lean: 0 };
 const aim = { yaw: 0, pitch: 0 };                       // world angles of the aim direction
 const mouse = { dx: 0, dy: 0, locked: false, wasLocked: false, nx: 0, ny: 0, seen: false };
 const touchAxes = { lx: 0, ly: 0, rx: 0, ry: 0, active: false };
@@ -1317,6 +1329,7 @@ function readInput(dt) {
     const trig = gas || brk;                                      // R2 gas, L2 brake then reverse, left stick steers (as in most racing games)
     if (analog) { if (trig) t = gas - brk; else if (ly) t = ly; if (lx || rx) st = lx || rx; }
     input.throttle = analog && (trig || ly) ? t : ramp(input.throttle, t, 9); input.roll = analog && (lx || rx) ? st : ramp(input.roll, st, 8); input.brake = keys.has('Space') || padHop ? 1 : 0; input.boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || padBoost ? 1 : 0;
+    input.lean = analog && Math.abs(ry) > 0.12 ? clamp(-ry * 1.15, -1, 1) : ramp(input.lean, k('KeyQ', 'KeyE'), 14);       // the rider's weight: back to lift the front wheel, forward for the rear one
   } else if (planeMouse) {
     if (analog) { lookX += expo(rx) * 2.4 * dt; lookY -= expo(ry) * 1.7 * dt; }
     aim.yaw -= lookX * 0.8; aim.pitch = clamp(aim.pitch - lookY * 0.8, -1.35, 1.35);
@@ -1552,7 +1565,7 @@ function placeDrone(pos, yaw, onGround) {
   d.pos.copy(pos); if (onGround) d.pos.y = pos.y + R;
   d.vel.set(0, 0, 0); d.yaw = yaw; d.pitch = d.roll = d.pr = d.rr = d.yawRate = 0; d.omega.set(0, 0, 0); d.quat.setFromEuler(_e.set(0, yaw, 0));
   d.thrust = onGround ? 0 : G; d.state = 'fly'; d.landed = !!onGround; d.grounded = !!onGround; d.airT = onGround ? 0 : 1; d.t = 0; d.autoLift = 0; d.launchCd = 0; d.stall = false;
-  aim.yaw = yaw; aim.pitch = 0; mouse.dx = mouse.dy = 0; d.steer = 0; d.slip = 0; d.camYaw = yaw; d.drift = 0; d.driftT = 0; d.tier = 0; d.miniT = 0; d.wheelie = 0; d.hopV = 0; d.turbo = false; d.vF = 0; d.trick = null; d.tricks = 0; d.kickV = 0; d.stumble = 0; d.holdSpent = false; d.miniK = 1; d.driftBy = ''; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.slipDeg = 0; d.near = 0; d.jump = 0; d.launch = 0; d.brakeK = 0; d.braking = 0; d.revT = 0; d.trickPts = 0; d.gy0 = undefined; d.gr0 = 0; d.over = null; d.lastDrift = null;
+  aim.yaw = yaw; aim.pitch = 0; mouse.dx = mouse.dy = 0; d.steer = 0; d.slip = 0; d.camYaw = yaw; d.drift = 0; d.driftT = 0; d.tier = 0; d.miniT = 0; d.wheelie = 0; d.wh = 0; d.whV = 0; d.whT = 0; d.whPts = 0; d.whZone = false; d.leanWas = 0; d.hopV = 0; d.turbo = false; d.vF = 0; d.trick = null; d.tricks = 0; d.kickV = 0; d.stumble = 0; d.holdSpent = false; d.miniK = 1; d.driftBy = ''; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.slipDeg = 0; d.near = 0; d.jump = 0; d.launch = 0; d.brakeK = 0; d.braking = 0; d.revT = 0; d.trickPts = 0; d.gy0 = undefined; d.gr0 = 0; d.over = null; d.lastDrift = null;
   if (isPlane()) { d.throttle = onGround ? 0 : 0.65; if (!onGround) d.vel.set(-Math.sin(yaw) * PL.VREF, 0, -Math.cos(yaw) * PL.VREF); }
   input.throttle = input.yaw = input.pitch = input.roll = 0;
 }
@@ -1714,10 +1727,11 @@ function driveCar(dt) {
     else { d.revT = (d.revT || 0) + dt; d.brakeK = 0; if (d.revT > 0.22) drive = -CAR.ACC * 0.6 * Math.max(0, 1 + vF / CAR.VREV) * -T; else if (vF > 0) vF = 0; }
   } else { d.brakeK = 0; d.revT = 0; }
   d.braking = ground && brakeA > 0 ? d.brakeK : 0;
+  trottWheelie(dt, vF, K, drive > 0 && vF > -0.1 ? Math.min(1.6, drive / CAR.ACC) : 0, brakeA / CAR.BRAKE, ground && !d.drift);
   if (ground) {
     const turning = Math.abs(st) > 0.25 && vF > 1.1 * K;
     if (press && !d.launch) { d.hopV = (turning ? CAR.HOP_DRIFT : CAR.HOP) * (K < 1 ? 0.8 : 1); d.jump = turning ? 0 : CAR.HOP_HOLD; d.launch = 0.2; sfx.hop(); }   // a jump; with the bars turned, a small hop into a drift
-    if (!d.drift && turning && ((hold && !d.holdSpent) || (brakeA > 0 && T < -0.6 && Math.abs(st) > 0.6 && vF > 2.6 * K))) {
+    if (!d.drift && !d.wh && turning && ((hold && !d.holdSpent) || (brakeA > 0 && T < -0.6 && Math.abs(st) > 0.6 && vF > 2.6 * K))) {
       d.drift = Math.sign(st); d.driftBy = hold ? 'hold' : 'brake'; d.driftT = 0; d.tier = 0; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.near = 0; if (d.driftBy === 'brake') sfx.skid(0.8);
     }
     const coast = gas <= 0.02 && T >= -0.02 ? 0.3 + 0.09 * sp : 0;
@@ -1738,7 +1752,7 @@ function driveCar(dt) {
     } else {
       vF += drive * dt; if (brakeA) vF = Math.max(0, vF - brakeA * dt); if (coast) vF -= Math.sign(vF) * Math.min(Math.abs(vF), coast * dt);
       if (vF > vmax) vF -= (vF - vmax) * 1.6 * dt;                                         // speed above the limit bleeds off after a boost
-      const quick = Math.min(CAR.YAW, sp / CAR.RMIN, CAR.ALAT * K / Math.max(sp, 0.01));     // on the spot at walking pace; at speed, what the tyres hold
+      const quick = Math.min(CAR.YAW, sp / CAR.RMIN, CAR.ALAT * K / Math.max(sp, 0.01)) * (d.wh > WH.MIN ? 0.42 : d.wh < -WH.MIN ? 0.6 : 1);     // on the spot at walking pace; at speed, what the tyres hold; on one wheel, what the body can lean
       d.yawRate = damp(d.yawRate, -st * quick * (vF < 0 ? -1 : 1), sp > 3 * K ? 10 : 13, dt);
       vR += clamp(-vR * 16, -CAR.GRIP, CAR.GRIP) * dt; d.slipDeg = 0;
     }
@@ -1752,6 +1766,7 @@ function driveCar(dt) {
   d.holdWas = hold;
   d.vel.x = fx * vF + rx * vR; d.vel.z = fz * vF + rz * vR; d.vel.y -= G * dt; if (d.hopV) { d.vel.y = Math.max(d.vel.y, d.hopV); d.hopV = 0; d.launch = Math.max(d.launch, 0.2); }
   d.yaw += d.yawRate * dt; d.vF = vF;
+  if (d.wh) d.pitch = d.wh; else
   d.pitch = damp(d.pitch, clamp((vF - v0) / dt * 0.016, -0.2, 0.12) + d.wheelie + (d.grounded ? 0 : clamp(d.vel.y * 0.1, -0.22, 0.25)), 9, dt);   // nose up on a boost and on the way up, down under the brakes and on the way back
   d.roll = damp(d.roll, clamp(d.yawRate * vF * 0.05, -0.55, 0.55) - (d.drift || 0) * 0.1, 8, dt);   // lean into the turn
   d.quat.setFromEuler(_e.set(0, d.yaw, 0)); d.thrust = Math.abs(vF);
@@ -4016,6 +4031,51 @@ function trottLand(air, impact) {
   for (let i = 0; i < 10; i++) trottEmit(d.pos.x + rand(-0.04, 0.04), d.pos.y - CAR_R + 0.01, d.pos.z + rand(-0.04, 0.04), rand(-0.5, 0.5), rand(0.1, 0.5), rand(-0.5, 0.5), 0.35, 0xcfc8b8);
 }
 /* Style: every drift, jump, trick, pad and gate scores; chained within a few seconds, each one counts for more. */
+/* Wheelies. The scooter balances on one wheel like a broom on a hand: wherever it is, it wants to go further that way. Rear wheel
+   (the classic): lean back as the motor pulls, then keep it up with the throttle, bring it down with the brake or by leaning forward;
+   past the balance point it goes over backwards unless caught. Front wheel: lean forward under the brakes, hold it with the brake and
+   the body, the throttle sets the tail down; too far and it is over the bars. Points per second, more at speed, more than double in
+   the narrow band round the balance point, and growing with the time held; all lost in a fall. */
+const WH = { BAL: 0.86, FBAL: 0.72, G: 4.4, THR: 5.6, LEAN: 3.4, BRK: 4.6, DAMP: 2.0, POP: 1.45, FPOP: 1.0, OUT: 1.36, FOUT: 1.2, MIN: 0.14, ZONE: 0.17 };      // angles in radians (balance at 49° and 41°, the fall at 78° and 69°); G sets how fast it runs away: a simulated player 0.2 s late holds it, 0.3 s late does not
+function trottWheelie(dt, vF, K, dk, bk, ok) {
+  const d = drone, lean = input.lean || 0, popB = lean > 0.6 && !(d.leanWas > 0.6), popF = lean < -0.6 && !(d.leanWas < -0.6); d.leanWas = lean; let wh = d.wh || 0, wv = d.whV || 0;
+  if (!ok) { if (wh) trottWheelieEnd(d.grounded ? 'drop' : 'air'); return; }                                   // it left the ground, or the rear broke away
+  if (wh === 0) {                                                                                               // both wheels down: it takes a pull, or a push, to start
+    if (popB && vF > 0.6 * K) { wh = 0.04; wv = WH.POP; d.whKind = 'rear'; }
+    else if (popF && vF > 1.8 * K) { wh = -0.04; wv = -WH.FPOP; d.whKind = 'front'; }
+    else return;
+    d.whT = 0; d.whPts = 0; d.whSec = 0; d.whZoneT = 0; sfx.hop();
+  }
+  if (wh > 0) {
+    wv += (-WH.G * Math.sin(WH.BAL - wh) + WH.THR * dk + WH.LEAN * lean - WH.BRK * 1.3 * bk - WH.DAMP * wv) * dt; wh += wv * dt;
+    if (wh <= 0) { trottWheelieEnd('down'); return; } if (wh > WH.OUT) { trottWheelieEnd('back'); return; }
+  } else {
+    let f = -wh, fv = -wv; const grip = clamp(vF / (2.2 * K), 0, 1);                                            // the brake only lifts the tail while there is speed to stop
+    fv += (-WH.G * Math.sin(WH.FBAL - f) + WH.BRK * 0.8 * bk * grip - WH.LEAN * 0.75 * lean - WH.THR * 0.8 * dk - (vF < 0.4 * K ? 6 : 0) - WH.DAMP * fv) * dt; f += fv * dt;
+    if (f <= 0) { trottWheelieEnd('down'); return; } if (f > WH.FOUT) { trottWheelieEnd('front'); return; }
+    wh = -f; wv = -fv;
+  }
+  d.wh = wh; d.whV = wv;
+  const a = Math.abs(wh), front = wh < 0, bal = front ? WH.FBAL : WH.BAL, sp = Math.abs(vF);
+  if (a > WH.MIN && sp > 0.8 * K) {
+    const zone = Math.abs(a - bal) < WH.ZONE; d.whZone = zone; d.whT += dt; if (zone) d.whZoneT += dt;
+    d.whPts += dt * (front ? 85 : 55) * (0.5 + sp / (CAR.VMAX * K)) * (zone ? 2.2 : 1) * (1 + Math.min(d.whT, 6) * 0.2); d.gauge = Math.min(1, (d.gauge || 0) + dt * (zone ? 0.07 : 0.03));
+    if (d.whT >= d.whSec + 1) { d.whSec++; blip(500 + 85 * Math.min(d.whSec, 9), 0.07, 'triangle', zone ? 0.13 : 0.08); }              // a tick for each second held, climbing
+  } else d.whZone = false;
+  if (a > (front ? WH.FOUT : WH.OUT) - 0.17 && sp > 0.5 * K && Math.random() < 0.6) {                                                  // the deck scrapes: the last warning
+    const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), k = front ? 0.1 : -0.1; burst(fxSpark, _v.set(d.pos.x + fx * k, d.pos.y - CAR_R + 0.01, d.pos.z + fz * k), 2, { speed: 1.2, life: 0.3, size: [0.02, 0.005], c0: [2, 1.4, 0.5], c1: [1, 0.3, 0.05], drag: 3, up: 0.5 }); d.shake = Math.max(d.shake, 0.08);
+  }
+}
+function trottWheelieEnd(how) {
+  const d = drone, front = d.whKind === 'front', t = d.whT || 0, pts = Math.round(d.whPts || 0), zt = d.whZoneT || 0; d.wh = 0; d.whV = 0; d.whT = 0; d.whPts = 0; d.whZone = false;
+  if (how === 'back' || how === 'front') {                                                                      // over backwards, or over the bars
+    d.stumble = 1; trott.combo = 0; d.shake = Math.max(d.shake, 0.65); sfx.oops(); livKnock(true);
+    if (game.state === 'play') showBanner(how === 'back' ? 'Sur le dos !' : 'Soleil !', pts > 40 ? `${pts} points perdus` : front ? 'trop de frein' : 'trop de gaz', 1.4, 'bad'); return;
+  }
+  if (t < 0.6 || pts <= 0) return;
+  const total = Math.round(pts * (how === 'air' ? 1.25 : 1)); trottScore(total, `${front ? 'Roue avant' : 'Wheelie'} ${t.toFixed(1)} s${zt > t * 0.5 ? ' · en équilibre' : ''}${how === 'air' ? ' · sorti en saut' : ''}`);
+  sfx.tier(t > 4 ? 3 : t > 2 ? 2 : 1); d.shake = Math.max(d.shake, 0.12); thud(0.14, 0.09, 500);
+}
 function trottScore(pts, what, chain = true) {                                         // chain false: it keeps the chain alive without lengthening it
   const T = trott, now = performance.now(); T.combo = now - T.comboT < 3500 ? (chain ? Math.min(9, T.combo + 1) : Math.max(1, T.combo)) : 1; T.comboT = now; T.style += pts * T.combo;
   const el = $('style'); if (el) { $('style-pts').textContent = String(T.style); $('style-what').textContent = `${what} +${pts * T.combo}`; $('style-combo').textContent = T.combo > 1 ? `×${T.combo}` : ''; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
@@ -4181,6 +4241,10 @@ function trottFx(dt) {
     const gq = Math.round((d.gauge || 0) * 100); if (gq !== T.gaugeShown) { T.gaugeShown = gq; $('turbo-fill').style.width = gq + '%'; hud.classList.toggle('full', gq >= 99); }
     const ang = d.drift ? Math.max(0, Math.round((d.slipDeg || 0) / 2) * 2) : 0, tier = d.drift ? d.tier + 1 : 0, key = tier + (d.turbo ? 10 : 0) + (d.miniT > 0 ? 20 : 0) + ang * 100 + (d.near > 0 ? 50 : 0);
     if (key !== T.tierShown) { T.tierShown = key; hud.dataset.tier = String(tier); hud.classList.toggle('on', !!d.turbo || d.miniT > 0); $('turbo-tag').textContent = tier ? `${ang}°${d.near > 0 ? ' mur' : ''}` : d.turbo ? 'Turbo !' : d.miniT > 0 ? 'Zou !' : 'Turbo'; }
+    { const el = $('wh'), on = !!d.wh && d.state === 'fly'; if (el.hidden === on) el.hidden = !on;                                   // the balance: a needle between the ground and the fall, the band to hold it in
+      if (on) { const front = d.wh < 0, lim = front ? WH.FOUT : WH.OUT, bal = front ? WH.FBAL : WH.BAL, a = Math.abs(d.wh), key2 = (front ? 1 : 0) + (d.whZone ? 2 : 0);
+        $('wh-needle').style.left = `${(clamp(a / lim, 0, 1) * 100).toFixed(1)}%`; $('wh-pts').textContent = String(Math.round(d.whPts || 0));
+        if (key2 !== T.whKey) { T.whKey = key2; el.dataset.zone = d.whZone ? '1' : '0'; $('wh-name').textContent = front ? 'Roue avant' : 'Wheelie'; const z = $('wh-zone'); z.style.left = `${((bal - WH.ZONE) / lim * 100).toFixed(1)}%`; z.style.width = `${(2 * WH.ZONE / lim * 100).toFixed(1)}%`; } } }
     const kmh = Math.round(Math.abs(d.vF || 0) * (world.city ? city.col.S : 1) * 3.6); if (kmh !== T.kmh) { T.kmh = kmh; $('kmh').textContent = String(kmh); hud.classList.toggle('fast', kmh >= 80); }
     if (d.state === 'fly' && d.grounded && Math.abs(d.vF || 0) > 0.8 * CAR.VMAX * carK() && T.combo > 0) T.comboT = performance.now();      // flat out, the chain does not run out
   }
@@ -5404,7 +5468,7 @@ function setDogAsleep(on) {
 /* The key list in the menu follows the craft and the mode. Letters are given for AZERTY, then QWERTY. */
 function renderKeys() {
   const rows = isCar() ? [
-    ['Flèches', 'Accélérer, freiner (puis reculer), tourner. Jusqu\'à 90 km/h en ville'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut ; maintenu, il monte plus haut : de quoi passer une voiture'], ['Espace + virage', 'Dérapage. Guidon dans le virage : plus d\'angle, ça charge plus vite (bleu, jaune, rose). Trop : tête-à-queue. Relâchez : mini-turbo'], ['Frein + virage', 'À vive allure, l\'arrière décroche : dérapage au frein'], ['Espace en l\'air', 'Figure : tailwhip, 360 avec une flèche, backflip avec le frein. À finir avant de retomber'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, revenir à la dernière porte'],
+    ['Flèches', 'Accélérer, freiner (puis reculer), tourner. Jusqu\'à 90 km/h en ville'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut ; maintenu, il monte plus haut : de quoi passer une voiture'], ['Espace + virage', 'Dérapage. Guidon dans le virage : plus d\'angle, ça charge plus vite (bleu, jaune, rose). Trop : tête-à-queue. Relâchez : mini-turbo'], ['Frein + virage', 'À vive allure, l\'arrière décroche : dérapage au frein'], ['Espace en l\'air', 'Figure : tailwhip, 360 avec une flèche, backflip avec le frein. À finir avant de retomber'], ['A / E', 'Wheelie (Q / E) : A penché en arrière avec les gaz lève la roue avant ; on le tient aux gaz, on le rattrape au frein ou avec E. E penché en avant avec le frein lève la roue arrière. Dans la bande verte, les points doublent ; la chute les efface'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, revenir à la dernière porte'],
   ] : isPlane() && settings.planeMode === 'mouse' ? [
     ['Souris', 'Vise : l\'avion s\'incline et tire pour suivre le cercle'], ['Z / S', 'Moteur plus, moteur moins (W / S)'], ['Q / D', 'Dérive (A / D)'],
     ['Flèches', 'Déplacent la visée sans souris'], ['C · R', 'Vue poursuite ou cockpit, revenir à la dernière porte'],
@@ -5419,7 +5483,7 @@ function renderKeys() {
   ] : [
     ['Z / S', 'Gaz : monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Incliner : avancer, reculer, glisser'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
   ];
-  const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
+  const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['Stick droit haut · bas', 'Se pencher : en arrière pour le wheelie, en avant pour la roue avant'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
   if (settings.delivery && world.city) rows.push(['Livraison', 'S\'arrêter dans la zone orange pour prendre le colis, dans la verte pour le livrer'], ['F · clic gauche', 'Lancer le colis : livré s\'il traverse la colonne verte, bonus selon la distance'], ['K', 'Nouveau service']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
