@@ -449,6 +449,12 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 const rand = (a, b) => a + Math.random() * (b - a);
 const pickOf = (arr) => arr[(Math.random() * arr.length) | 0];
+/* Light build of the city levels, for phones and small machines: the full Marseille BB holds more than two gigabytes of textures and
+   meshes, which no mobile browser tab survives. Light: the ground photo at a quarter of its size, the wall photos at half theirs
+   (sharper ones only round the drone), flat roofs, a coarser ground mesh. ?lite=1 or ?lite=0 in the address forces it either way. */
+const LITE = (() => { try { const q = new URLSearchParams(location.search).get('lite'); if (q === '1') return true; if (q === '0') return false; } catch { /* no address */ }
+  const ua = navigator.userAgent || ''; return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua)) || (navigator.deviceMemory > 0 && navigator.deviceMemory <= 4); })();
+const LITE_SMALL = LITE && navigator.deviceMemory > 0 && navigator.deviceMemory <= 4;                 // the smallest: half as much again
 const G = 9.81, DEG = Math.PI / 180;
 
 /* ------------------------------------------------------------------ renderer and scene */
@@ -2128,7 +2134,7 @@ window.addEventListener('resize', resize);
 function cycleQuality() {
   const order = ['auto', 'high', 'medium', 'low'], cur = fx.auto ? 'auto' : fx.quality, nx = order[(order.indexOf(cur) + 1) % order.length];
   store.set('drone-bureau-qualite', nx);
-  if (nx === 'auto') setQuality(window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false); else setQuality(nx, true);
+  if (nx === 'auto') setQuality(LITE ? 'low' : window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false); else setQuality(nx, true);
 }
 /* Drop one quality level when the frame rate stays low: fluid flight matters more than effects. */
 function watchFrameRate(rawDt) {
@@ -2416,20 +2422,22 @@ async function loadCityData(which = 'marseille') {
   const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const hl = new DataView(raw.buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + hl)));
   const part = {}; for (const [k, off, len] of head.index) part[k] = raw.slice(4 + hl + off, 4 + hl + off + len);
-  const image = async (bytes) => { const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; return t; };
+  const big = which !== 'marseille' && LITE, free = (t) => { if (big) t.onUpdate = () => { try { t.image.close?.(); } catch { /* already gone */ } t.onUpdate = null; }; return t; };       // light build: the picture leaves main memory once the card has it
+  const fit = (max) => (big ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'medium' } : {});
+  const image = async (bytes, max = 0) => { const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), max ? fit(max) : {})); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; return free(t); };
   head.id = which;
   city.data = city.packs[which] = {
     head, dsm: new Uint16Array(part.dsm.buffer), dtm: new Uint16Array(part.dtm.buffer), ids: new Uint16Array(part.ids.buffer), coords: new Int16Array(part.coords.buffer), flags: part.flags,
-    trees: new Float32Array(part.trees.buffer), ctx: new Uint16Array(part.ctx.buffer), ortho: await image(part.ortho), ctxOrtho: await image(part.ctxortho),
+    trees: new Float32Array(part.trees.buffer), ctx: new Uint16Array(part.ctx.buffer), ortho: await image(big && part.ortho_m ? part.ortho_m : part.ortho, big ? (LITE_SMALL ? 2048 : 4096) : 0), ctxOrtho: await image(part.ctxortho),
     photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null, paint: null, boats: part.boats ? new Float32Array(part.boats.buffer) : null, addr: part.addr ? new Int16Array(part.addr.buffer) : null,
   };
   if (part.roadmask) {                                                     // carriageways (R), road paint and kerbs (G), paved public space (B), from OpenStreetMap
-    const t = new THREE.Texture(await createImageBitmap(new Blob([part.roadmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
-    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; city.data.road = t;
+    const t = new THREE.Texture(await createImageBitmap(new Blob([big && part.road_m ? part.road_m : part.roadmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...fit(2048) }));
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; city.data.road = free(t);
   }
   if (part.paintmask) {                                                    // large levels: the paint alone, twice as fine, one byte a texel
-    const t = new THREE.Texture(await createImageBitmap(new Blob([part.paintmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
-    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; city.data.paint = t;
+    const t = new THREE.Texture(await createImageBitmap(new Blob([big && part.paint_m ? part.paint_m : part.paintmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...fit(2048) }));
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; city.data.paint = free(t);
   }
   await loadFacadePhotos(city.data);
   return city.data;
@@ -2508,7 +2516,7 @@ async function loadFacadePhotos(D) {
   await Promise.all(P.pages.map(async (file, i) => {
     try {
       const r = await fetch(P.dir + file); if (!r.ok) throw new Error(r.status);
-      const t = new THREE.Texture(await createImageBitmap(await r.blob())); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; D.photoTex[i] = t;
+      const lite = LITE && P.lod, t = new THREE.Texture(await createImageBitmap(await r.blob(), lite ? { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'medium' } : {})); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; if (lite) t.onUpdate = () => { try { t.image.close?.(); } catch { /* gone */ } t.onUpdate = null; }; D.photoTex[i] = t;
     } catch (e) { console.warn('façades photo', file, e.message); }
   }));
   D.photoHi = new Map(); D.photoBusy = false;
@@ -2525,7 +2533,7 @@ function updateFacadeLod(dt) {
   if (D.photoBusy) return;
   for (const [, i] of d) if (want.has(i) && !D.photoHi.has(i) && city.photoMesh[i]) {
     D.photoBusy = true; const key = city.key;
-    fetch(P.dir + P.hi[i]).then((r) => r.ok ? r.blob() : Promise.reject(new Error(r.status))).then((b) => createImageBitmap(b)).then((bmp) => {
+    fetch(P.dir + (LITE ? P.pages[i] : P.hi[i])).then((r) => r.ok ? r.blob() : Promise.reject(new Error(r.status))).then((b) => createImageBitmap(b)).then((bmp) => {
       if (city.key !== key || city.data !== D) { bmp.close(); return; }
       const t = new THREE.Texture(bmp); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; D.photoHi.set(i, t);
       const m = city.photoMesh[i]; if (m) m.material.map = m.material.emissiveMap = t;
@@ -2750,14 +2758,14 @@ function buildCity(D, opt = {}) {
   }
 
   // ---- ground: the terrain model at 1 m carrying the photo
-  { const m = n / 2, pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = new Uint32Array((m - 1) * (m - 1) * 6); let k = 0;
-    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const x = -hg + (c + 0.5) * cg * 2, z = -hg + (r + 0.5) * cg * 2, i = r * m + c; pos[i * 3] = x; pos[i * 3 + 1] = groundAt(x, z); pos[i * 3 + 2] = z; uv[i * 2] = uvOf(x); uv[i * 2 + 1] = uvOf(z); }
+  { const gs = LITE && n >= 1600 ? 4 : 2, m = Math.floor(n / gs), pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = new Uint32Array((m - 1) * (m - 1) * 6); let k = 0;      // light build of a large level: a 6 m mesh instead of 3 m
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const x = -hg + (c + 0.5) * cg * gs, z = -hg + (r + 0.5) * cg * gs, i = r * m + c; pos[i * 3] = x; pos[i * 3 + 1] = groundAt(x, z); pos[i * 3 + 2] = z; uv[i * 2] = uvOf(x); uv[i * 2 + 1] = uvOf(z); }
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c; idx[k++] = a; idx[k++] = a + m; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + m; idx[k++] = a + m + 1; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
     const tar = surfaceMaterial('beton', 0x8f8f8f, 2 * hg * S, 2 * hg * S);                // fine grain under the photo, which is only 5 cm per texel at this scale
     const mat = new THREE.MeshStandardMaterial({ map: D.ortho, normalMap: tar.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.93, metalness: 0 });
     if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
-    const ci = []; for (let r = 0; r + 4 < m; r += 4) for (let c = 0; c + 4 < m; c += 4) { const a = r * m + c; ci.push(a, a + 4 * m, a + 4, a + 4, a + 4 * m, a + 4 * m + 4); }
+    const cs4 = gs === 4 ? 2 : 4, ci = []; for (let r = 0; r + cs4 < m; r += cs4) for (let c = 0; c + cs4 < m; c += cs4) { const a = r * m + c; ci.push(a, a + cs4 * m, a + cs4, a + cs4, a + cs4 * m, a + cs4 * m + cs4); }
     const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(new THREE.BufferAttribute(new Uint32Array(ci), 1));
     const coarse = addTiled(G, far, mat, false, true, TILES, hg, false); addLod(G, addTiled(G, geo, mat, false, true, TILES, hg, false), coarse, TILES, hg, LODD); }
 
@@ -2843,7 +2851,8 @@ function buildCity(D, opt = {}) {
   { const P = [], U = [], I = [], near = (b, x, z, out) => {
       let bd = 1e9; for (const ring of b.rings) for (let i = 0; i < ring.length; i++) { const a = ring[i], c = ring[(i + 1) % ring.length], ex = c[0] - a[0], ez = c[1] - a[1], t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1), qx = a[0] + ex * t, qz = a[1] + ez * t, d = (x - qx) ** 2 + (z - qz) ** 2; if (d < bd) { bd = d; out[0] = qx; out[1] = qz; } }
     }, q = [0, 0];
-    Bs.forEach((b, bi) => {
+    const flat = LITE && n >= 1600;                                                 // light build: no modelled roofs, the caps below everywhere
+    if (!flat) Bs.forEach((b, bi) => {
       if (b.r1 < 0 || ghost.has(bi)) return; const id = bi + 1, r0 = Math.max(0, b.r0 - 1), r1 = Math.min(n - 1, b.r1 + 1), c0 = Math.max(0, b.c0 - 1), c1 = Math.min(n - 1, b.c1 + 1), w = c1 - c0 + 1, map = new Int32Array(w * (r1 - r0 + 1)).fill(-1), inside = new Uint8Array(map.length);
       for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
         const li = (r - r0) * w + (c - c0), gi = r * n + c;
@@ -2867,7 +2876,7 @@ function buildCity(D, opt = {}) {
       for (const v of [con, ...holes].flat()) { P2.push(v.x, b.eave + (b.ridge || 0) * 0.45 + 0.15 / S, v.y); U2.push(uvOf(v.x), uvOf(v.y)); } for (const t of tri) I2.push(base + t[0], base + t[2], base + t[1]); });
     const cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); cap.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2)); cap.setIndex(new THREE.BufferAttribute(new Uint32Array(I2), 1)); cap.computeVertexNormals();
     { const nrm = cap.attributes.normal; let up = 0; for (let i = 0; i < nrm.count; i += 97) up += nrm.getY(i); if (up < 0) { const ix = cap.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } cap.computeVertexNormals(); } }
-    addLod(G, addTiled(G, geo, roofMat, true, true, TILES, hg, false), addTiled(G, cap, roofMat, true, true, TILES, hg, false), TILES, hg, LODD);
+    if (flat) addTiled(G, cap, roofMat, true, true, TILES, hg, false); else addLod(G, addTiled(G, geo, roofMat, true, true, TILES, hg, false), addTiled(G, cap, roofMat, true, true, TILES, hg, false), TILES, hg, LODD);
     city.stats = { roofVerts: P.length / 3, roofTris: I.length / 3, wallQuads: (W.upper.p.length + W.street.p.length + W.blind.p.length) / 18, buildings: Bs.length };
   }
 
@@ -2994,16 +3003,21 @@ function buildCity(D, opt = {}) {
     city.sky.userData.noAO = true; city.sky.frustumCulled = false; city.sky.renderOrder = -10; G.add(city.sky); }
 
   // ---- collision data
-  const CELL = 4 / S, gw = Math.ceil(2 * hg / CELL), buckets = Array.from({ length: gw * gw }, () => []);
+  const CELL = 4 / S, gw = Math.ceil(2 * hg / CELL);
   const items = segs.map((s) => ({ t: 0, ax: s[0], az: s[1], bx: s[2], bz: s[3], y0: s[4], y1: s[5], r: s[6] || 0 }));
   for (const s of spheres) if (s[3] > 0) items.push({ t: 1, x: s[0], y: s[1], z: s[2], r: s[3] });
-  items.forEach((it, i) => {
+  // the items of each 4 m cell, as one list of indices and where each cell starts in it (two passes: count, then fill)
+  const bOff = new Uint32Array(gw * gw + 1), span = (it, fn) => {
     const pad = 0.25 + (it.r || 0), x0 = it.t ? it.x - pad : Math.min(it.ax, it.bx) - pad, x1 = it.t ? it.x + pad : Math.max(it.ax, it.bx) + pad, z0b = it.t ? it.z - pad : Math.min(it.az, it.bz) - pad, z1 = it.t ? it.z + pad : Math.max(it.az, it.bz) + pad;
-    for (let k = clamp(Math.floor((z0b + hg) / CELL), 0, gw - 1); k <= clamp(Math.floor((z1 + hg) / CELL), 0, gw - 1); k++) for (let j = clamp(Math.floor((x0 + hg) / CELL), 0, gw - 1); j <= clamp(Math.floor((x1 + hg) / CELL), 0, gw - 1); j++) buckets[k * gw + j].push(i);
-  });
+    for (let k = clamp(Math.floor((z0b + hg) / CELL), 0, gw - 1); k <= clamp(Math.floor((z1 + hg) / CELL), 0, gw - 1); k++) for (let j = clamp(Math.floor((x0 + hg) / CELL), 0, gw - 1); j <= clamp(Math.floor((x1 + hg) / CELL), 0, gw - 1); j++) fn(k * gw + j);
+  };
+  items.forEach((it) => span(it, (c) => { bOff[c + 1]++; })); for (let c = 0; c < gw * gw; c++) bOff[c + 1] += bOff[c];
+  const bIdx = new Uint32Array(bOff[gw * gw]), bFill = bOff.slice(0, gw * gw); items.forEach((it, i) => span(it, (c) => { bIdx[bFill[c]++] = i; }));
   let gmin = 1e9; for (let i = 0; i < n * n; i++) if (gnd[i] < gmin) gmin = gnd[i];
-  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, buckets, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null };
+  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, bOff, bIdx, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null };
   city.built = true; city.key = opt.key || Hd.id + ':S' + S; landmarkCollision(D, city.col, S);
+  // the working lists of this function would live as long as the ground function kept in city.col (same scope): several hundred megabytes of plain arrays. Emptied here.
+  for (const k in W) for (const a in W[k]) W[k][a].length = 0; segs.length = 0; spheres.length = 0;
 }
 const _treeGreen = new THREE.Color(0x3d5a2c);
 const CAR_COLORS = [0xe9e9e6, 0xd8d9db, 0x1c1d20, 0x5a5e64, 0x9aa0a6, 0x7a1d1d, 0x1f3b66, 0xb9b2a2, 0x2e4a3a, 0xc4c7cc];
@@ -3022,7 +3036,7 @@ const _cn = new V3();
 function cityCollide(p, r, onHit) {
   const C = city.col, mark = ++C.tick, o = city.off; p.sub(o);
   const j0 = clamp(Math.floor((p.x - r + C.hg) / C.CELL), 0, C.gw - 1), j1 = clamp(Math.floor((p.x + r + C.hg) / C.CELL), 0, C.gw - 1), k0 = clamp(Math.floor((p.z - r + C.hg) / C.CELL), 0, C.gw - 1), k1 = clamp(Math.floor((p.z + r + C.hg) / C.CELL), 0, C.gw - 1);
-  for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (const ii of C.buckets[k * C.gw + j]) {
+  for (let k = k0; k <= k1; k++) for (let j = j0; j <= j1; j++) for (let q = C.bOff[k * C.gw + j], qe = C.bOff[k * C.gw + j + 1]; q < qe; q++) { const ii = C.bIdx[q];
     if (C.stamp[ii] === mark) continue; C.stamp[ii] = mark; const it = C.items[ii];
     let qx, qy, qz, rr = r + it.r;
     if (it.t) { qx = it.x; qy = it.y; qz = it.z; }
@@ -5736,7 +5750,7 @@ function start(saved) {
   if (saved && saved.craft) settings.craft = saved.craft;
   initFx(); buildDrone(); buildDog(); buildRoom(LEVEL_BUREAU);
   const q = store.get('drone-bureau-qualite');
-  if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
+  if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(LITE ? 'low' : window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
   setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setDelivery(settings.delivery); setCraft(settings.craft); setStreetNames(settings.streetNames);
   Promise.all([recentsLoad(), bundledLoad()]).then(restoreLevel);
   requestAnimationFrame(frame);
