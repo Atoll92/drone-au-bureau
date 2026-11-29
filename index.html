@@ -397,6 +397,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 
 const SPARK_URL = 'https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.min.js';
 const V3 = THREE.Vector3;
@@ -2795,9 +2796,14 @@ function buildCity(D, opt = {}) {
     for (let i = 0; i < nt; i++) { const tx = clamp(Math.floor((T[i * 8] / S + hg) / tw), 0, TILES - 1), tz = clamp(Math.floor((-T[i * 8 + 1] / S + hg) / tw), 0, TILES - 1); tileOf[i] = tz * TILES + tx; slot[i] = tcount[tileOf[i]]++; }
     const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3) } : null);
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), pp = new V3(), c3 = new THREE.Color(), up = new V3(0, 1, 0), dir = new V3();
+    const wl = LM.water !== undefined ? (LM.water + 0.8) / S : -1e9, none = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < nt; i++) {
       const x = T[i * 8] / S, z = -T[i * 8 + 1] / S, gy = groundAt(x, z), h = Math.max(3, T[i * 8 + 3]) / S, rad = T[i * 8 + 4] / S, ry = Math.max(h * 0.36, rad * 0.8), cy = gy + h - ry * 0.95;
-      const { crowns, cores, trunks } = sets[tileOf[i]], si = slot[i]; qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
+      const { crowns, cores, trunks } = sets[tileOf[i]], si = slot[i];
+      let wet = 0; if (wl > -1e8) for (let a = 0; a < 8; a++) if (groundAt(x + Math.cos(a * 0.7854) * 7.5, z + Math.sin(a * 0.7854) * 7.5) < wl) wet++;
+      if (Hd.kiosque && Math.hypot(x - Hd.kiosque.x, z - Hd.kiosque.z) < 5.2 / S + rad * 0.7) wet = 9;      // nor does a plane tree grow through the Kiosque
+      if (wet >= 5) { crowns.setMatrixAt(si, none); cores.setMatrixAt(si, none); for (let b = 0; b < 3; b++) trunks.setMatrixAt(si * 3 + b, none); continue; }      // what the laser took for a tree out in the harbour is a mast
+      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
       c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); cores.setColorAt(si, c3.multiplyScalar(0.3));
       const th = Math.max(0.05, cy - gy), tr = (0.16 + 0.03 * T[i * 8 + 4]) / S; trunks.setMatrixAt(si * 3, m4.compose(pp.set(x, gy + th / 2, z), qq, sc.set(tr, th, tr)));
       for (let b = 0; b < 2; b++) {                                          // two limbs forking into the crown
@@ -2878,7 +2884,7 @@ function buildCity(D, opt = {}) {
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c, x0 = pos[a * 3], z0b = pos[a * 3 + 2]; if (Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0b), Math.abs(z0b + cc)) <= hg) continue; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
     const far = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: D.ctxOrtho, roughness: 1, metalness: 0 })); far.position.y = -0.12; G.add(far);
-    const sea = new THREE.Mesh(new THREE.CircleGeometry(5200, 48), new THREE.MeshStandardMaterial({ color: 0x56708a, roughness: 0.6 })); sea.rotation.x = -Math.PI / 2; sea.position.y = (-0.5 - Hd.alt0) / S; G.add(sea); }
+    const sea = new THREE.Mesh(new THREE.CircleGeometry(3900, 48), new THREE.MeshStandardMaterial({ color: 0x56708a, roughness: 0.6 })); sea.rotation.x = -Math.PI / 2; sea.position.y = (-0.5 - Hd.alt0) / S; G.add(sea); }
 
   // ---- sky
   { const a = Hd.sun.az * DEG, e = Hd.sun.el * DEG; city.toSun.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
@@ -3659,6 +3665,7 @@ function buildLandmarks(D, G, groundAt, segs, spheres, S) {
     for (const m of [hulls, decks, cabins, masts, booms, glass]) { m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; G.add(m); }
   }
   // ---- the Ombrière: a mirror on eight slender posts, open underneath
+  city.mirror = null;
   if (L.ombriere) {
     const O = L.ombriere, top = O.top / S, pts = O.ring.map(([x, z]) => new THREE.Vector2(x / S, -z / S)), slab = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.3 / S, bevelEnabled: false });
     slab.rotateX(-Math.PI / 2); const cx = O.ring.reduce((s, v) => s + v[0], 0) / O.ring.length / S, cz = O.ring.reduce((s, v) => s + v[1], 0) / O.ring.length / S, gy = groundAt(cx, cz), ty = Math.max(top, gy + 5.5 / S);
@@ -3666,6 +3673,9 @@ function buildLandmarks(D, G, groundAt, segs, spheres, S) {
     const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.13 / S, 0.13 / S, 1, 8), std(0xcfd6da, 0.2, 0.9), 8); let k = 0;
     for (let i = 0; i < O.ring.length && k < 8; i++) { const a = O.ring[i], b = O.ring[(i + 1) % O.ring.length]; for (const t of [0.12, 0.62]) { const x = ((a[0] + (b[0] - a[0]) * t) / S - cx) * 0.86 + cx, z = ((a[1] + (b[1] - a[1]) * t) / S - cz) * 0.86 + cz, g = groundAt(x, z); posts.setMatrixAt(k++, m4.compose(p.set(x, (g + ty) / 2, z), q.identity(), sc.set(1, ty - g, 1))); segs.push([x, z, x, z, g, ty, 0.2 / S]); } }
     posts.count = k; posts.castShadow = true; G.add(posts); L.ombriere.y = ty;
+    // the underside is a real mirror, as on the quay: the scene is drawn once more from below the plane, only when the canopy is near and seen from under
+    const mirror = new Reflector(new THREE.ShapeGeometry(new THREE.Shape(O.ring.map(([x, z]) => new THREE.Vector2(x / S, z / S)))), { textureWidth: 1024, textureHeight: 1024, color: 0xc4ccd2, multisample: 0, clipBias: 0.003 });
+    mirror.rotation.x = Math.PI / 2; mirror.position.y = ty - 0.3 / S - 0.004; mirror.userData.noAO = true; G.add(mirror); city.mirror = { mesh: mirror, x: cx, z: cz, y: mirror.position.y };
   }
   // ---- Notre-Dame de la Garde: striped tower, gilded statue, nave, dome and apse, on the terrace the LiDAR gives
   if (L.ndg) {
@@ -4773,7 +4783,9 @@ const camPos = new V3(0, 1.8, 4), _look = new V3(), _tilt = new THREE.Quaternion
 const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 let fpvFov = 96;
 function setFov(f) { if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
+const cine = { on: false, pos: new V3(), look: new V3(), fov: 70, roll: 0 };
 function updateCamera(dt) {
+  if (cine.on) { camera.position.copy(cine.pos); camera.up.set(0, 1, 0); camera.lookAt(cine.look); if (cine.roll) camera.rotateZ(cine.roll); setFov(cine.fov); camPos.copy(cine.pos); return; }   // a camera on rails, for filming
   const d = drone, b = world.bounds;
   if (game.state === 'replay') { replayCamera(dt); return; }
   if (game.state === 'menu' || game.state === 'finished') {
@@ -4918,6 +4930,7 @@ function updateHud(dt) {
 /* ------------------------------------------------------------------ main loop */
 const STEP = 1 / 120; let last = performance.now(), acc = 0;
 function tick(h) {
+  if (cine.puppet) return;                     // filming: the craft is posed by hand
   updateDrone(h); checkGate(); updateCannon(h); if (game.state !== 'play') return;
   if (!world.city || world.monde) updateDog(h); recTick(h);
   if (!game.running && !drone.landed && world.gates.length) game.running = true;
@@ -4925,6 +4938,7 @@ function tick(h) {
 }
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
+  if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
   watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1); let n = 0;
