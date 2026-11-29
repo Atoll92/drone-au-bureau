@@ -221,6 +221,10 @@ label.btn{position:relative;cursor:pointer}
 /* scooter: turbo gauge and the three lights of a drift */
 #turbo{position:absolute;left:50%;bottom:max(64px,calc(env(safe-area-inset-bottom) + 54px));transform:translateX(-50%);display:flex;align-items:center;gap:10px;font-family:var(--font-osd);font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#fff;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.6)}
 #turbo[hidden]{display:none}
+#turbo strong{font-weight:400;font-size:11px;white-space:nowrap}
+#turbo strong b{display:inline-block;min-width:2.3ch;text-align:right;font-weight:400;font-size:26px;letter-spacing:0;vertical-align:-3px}
+#turbo.fast strong b{color:#ffd23a}
+#turbo-tag{min-width:5.2em;text-align:right}
 #turbo .bar{width:min(34vw,240px);height:10px;border-radius:6px;background:rgba(8,20,32,.55);border:1.5px solid rgba(255,255,255,.85);overflow:hidden;transform:skewX(-16deg)}
 #turbo-fill{display:block;height:100%;width:0;background:linear-gradient(90deg,#2fa8e0,#8fdcff 60%,#ffd23a);transition:width .12s linear}
 #turbo.full .bar{box-shadow:0 0 10px #8fdcff}
@@ -292,7 +296,7 @@ label.btn{position:relative;cursor:pointer}
   <div id="stall" hidden>Décrochage</div>
   <div id="sticks" hidden><div class="sb"><i id="sb-l"></i><span>Gaz · lacet</span></div><b id="sb-thr">0 %</b><div class="sb"><i id="sb-r"></i><span>Tangage · roulis</span></div></div>
   <div id="style" hidden><span>Style</span> <b id="style-pts">0</b> <i id="style-combo"></i><small id="style-what"></small></div>
-  <div id="turbo" hidden data-tier="0"><span id="turbo-tag">Turbo</span><div class="bar"><i id="turbo-fill"></i></div><em><b></b><b></b><b></b></em></div>
+  <div id="turbo" hidden data-tier="0"><strong><b id="kmh">0</b> km/h</strong><span id="turbo-tag">Turbo</span><div class="bar"><i id="turbo-fill"></i></div><em><b></b><b></b><b></b></em></div>
   <div id="banner"></div>
 </div>
 
@@ -1373,6 +1377,8 @@ const sfx = {
   tier(n) { blip(520 + n * 190, 0.12, 'square', 0.05, 220); blip(780 + n * 280, 0.16, 'triangle', 0.08, 0, 0.05); },
   turbo(n) { thud(0.22 + 0.06 * n, 0.5, 1500, 'bandpass'); blip(180, 0.45, 'sawtooth', 0.07, 420 + 160 * n); blip(660 + 110 * n, 0.2, 'triangle', 0.09, 300, 0.04); },
   skid(v) { thud(0.05 + 0.04 * v, 0.1, 3200 + 900 * v, 'highpass'); },
+  near() { thud(0.12, 0.16, 2200, 'bandpass'); blip(1180, 0.09, 'triangle', 0.06, 500); },
+  sardine(n) { blip(740 * Math.pow(1.0595, Math.min(12, n - 1)), 0.09, 'triangle', 0.09, 60); },
   trick() { thud(0.12, 0.22, 2400, 'bandpass'); blip(420, 0.2, 'sine', 0.06, 520); },
   pad() { blip(330, 0.3, 'sawtooth', 0.06, 900); blip(990, 0.25, 'triangle', 0.1, 600, 0.03); thud(0.2, 0.3, 1800, 'bandpass'); },
   ramp() { thud(0.25, 0.14, 500); blip(200, 0.25, 'triangle', 0.08, 500); },
@@ -1477,7 +1483,7 @@ function buildCar() {
   const DK = drone.deckG = new THREE.Group(); DK.position.set(0, 0, -0.1); B.add(DK);                 // the deck swings about the stem in a tailwhip
   add(DK, rb(0.046, 0.012, 0.2, 0.005), sky, 0, 0.034, 0.112); add(DK, rb(0.04, 0.002, 0.15, 0.0008), dark, 0, 0.0408, 0.112, false); add(DK, new THREE.BoxGeometry(0.006, 0.0006, 0.15), yellow, 0, 0.0421, 0.112, false);
   const fender = add(DK, new THREE.CylinderGeometry(WR + 0.006, WR + 0.006, 0.02, 14, 1, true, 0, Math.PI * 0.62), sky, 0, WR, 0.208); fender.rotation.z = Math.PI / 2; fender.rotation.y = Math.PI / 2; fender.material.side = THREE.DoubleSide;
-  add(DK, new THREE.BoxGeometry(0.014, 0.005, 0.003), new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2010, emissiveIntensity: 4 }), 0, 0.058, 0.234, false);
+  drone.tail = add(DK, new THREE.BoxGeometry(0.014, 0.005, 0.003), new THREE.MeshStandardMaterial({ color: 0, emissive: 0xff2010, emissiveIntensity: 2.5 }), 0, 0.058, 0.234, false);
   const wheel = (parent, z) => { const spin = new THREE.Group(); spin.position.set(0, WR, z); parent.add(spin); add(spin, new THREE.CylinderGeometry(WR, WR, 0.014, 20), tyre, 0, 0, 0).rotation.z = Math.PI / 2; add(spin, new THREE.CylinderGeometry(WR * 0.55, WR * 0.55, 0.0145, 6), white, 0, 0, 0, false).rotation.z = Math.PI / 2; return spin; };
   // the front end turns as one: wheel, fork, stem, bars
   const fork = drone.fork = new THREE.Group(); fork.position.set(0, 0, -0.1); B.add(fork);
@@ -1515,7 +1521,7 @@ function placeDrone(pos, yaw, onGround) {
   d.pos.copy(pos); if (onGround) d.pos.y = pos.y + R;
   d.vel.set(0, 0, 0); d.yaw = yaw; d.pitch = d.roll = d.pr = d.rr = d.yawRate = 0; d.omega.set(0, 0, 0); d.quat.setFromEuler(_e.set(0, yaw, 0));
   d.thrust = onGround ? 0 : G; d.state = 'fly'; d.landed = !!onGround; d.grounded = !!onGround; d.airT = onGround ? 0 : 1; d.t = 0; d.autoLift = 0; d.launchCd = 0; d.stall = false;
-  aim.yaw = yaw; aim.pitch = 0; mouse.dx = mouse.dy = 0; d.steer = 0; d.slip = 0; d.camYaw = yaw; d.drift = 0; d.driftT = 0; d.tier = 0; d.miniT = 0; d.wheelie = 0; d.hopV = 0; d.turbo = false; d.vF = 0; d.trick = null; d.tricks = 0; d.kickV = 0; d.stumble = 0; d.holdSpent = false; d.miniK = 1;
+  aim.yaw = yaw; aim.pitch = 0; mouse.dx = mouse.dy = 0; d.steer = 0; d.slip = 0; d.camYaw = yaw; d.drift = 0; d.driftT = 0; d.tier = 0; d.miniT = 0; d.wheelie = 0; d.hopV = 0; d.turbo = false; d.vF = 0; d.trick = null; d.tricks = 0; d.kickV = 0; d.stumble = 0; d.holdSpent = false; d.miniK = 1; d.driftBy = ''; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.slipDeg = 0; d.near = 0; d.jump = 0; d.launch = 0; d.brakeK = 0; d.braking = 0; d.revT = 0; d.trickPts = 0; d.gy0 = undefined; d.gr0 = 0; d.over = null; d.lastDrift = null;
   if (isPlane()) { d.throttle = onGround ? 0 : 0.65; if (!onGround) d.vel.set(-Math.sin(yaw) * PL.VREF, 0, -Math.cos(yaw) * PL.VREF); }
   input.throttle = input.yaw = input.pitch = input.roll = 0;
 }
@@ -1629,56 +1635,93 @@ function flyPlane(dt) {
 }
 
 /* RC car. Speed along the heading, steering by wheelbase, tyres that hold up to a grip limit and slide beyond it. */
-/* The scooter: arcade handling. It grips, it turns on the spot at walking pace, and it forgives: a wall brushed at an angle steers it along.
-   Space jumps. Held with the bars turned it is a drift: sparks go blue, yellow, then pink, and letting go fires a mini-turbo with a kick.
-   In the air Space again is a trick: a tailwhip, or a 360 with a direction held; landed, it pays in turbo, cut short it costs speed.
-   Drifts, gates, jumps, tricks, boost pads and ramps fill the turbo gauge (Shift). */
-const CAR = { VMAX: 3.5, VREV: 0.9, ACC: 6.6, BRAKE: 10, GRIP: 13, YAW: 2.9, RMIN: 0.32, TURBO: 1.5, MINI: [1, 1.24, 1.32, 1.42], TIERS: [0.5, 1.2, 2.1], MINI_T: [0, 0.8, 1.3, 2.0], HOP: 2.5, HOP_DRIFT: 1.1 };
-function trottBoost(t, k, kick = 0) { const d = drone; d.miniK = d.miniT > 0 ? Math.max(d.miniK || 1, k) : k; d.miniT = Math.max(d.miniT || 0, t); d.kickV = (d.kickV || 0) + kick; d.wheelie = Math.max(d.wheelie || 0, 0.22 + kick * 0.3); }
+/* The scooter: arcade handling, built to cruise. In the streets it tops out at 90 km/h, more on a boost; indoors it is a toy at walking pace.
+   It pulls hard from rest and needs a long straight for the last kilometres an hour; at speed the tyres set how tight it turns, so a corner
+   is braked for, or drifted.
+   Brakes: Down slows hard, nose diving; held at a standstill it reverses. Braked with the bars turned hard at speed, the rear locks and steps out.
+   Drift: Space held with the bars turned (or the brake, as above). The nose points inside the travel by an angle the rider holds: bars into
+   the turn for more angle, a tighter line and a faster charge, against it to hold it wide; too much and it spins. Sparks go blue, yellow,
+   then pink; letting go fires a mini-turbo the way the nose points.
+   Jump: Space; held, it goes higher, over a parked car and more. In the air Space again is a trick (tailwhip, 360 with a direction held,
+   backflip with Down held): landed it pays in turbo, cut short it costs speed.
+   Drifts, gates, jumps, tricks, cars cleared or brushed, boost pads and ramps fill the turbo gauge (Shift). */
+const CAR = { VMAX: 6.25, VREV: 0.9, ACC: 5.0, BRAKE: 5.0, GRIP: 13, YAW: 2.9, RMIN: 0.32, ALAT: 7.6, TURBO: 1.22, MINI: [1, 1.08, 1.14, 1.2], TIERS: [0.6, 1.5, 2.8], MINI_T: [0, 0.9, 1.4, 2.1],
+  HOP: 2.9, HOP_HOLD: 0.24, HOP_DRIFT: 1.2, SLIDE: 9.5, SCRUB: 4.2, WSPIN: 3.4 };
+const carK = () => (world.city ? 1 : 0.56);                                             // a unit is 4 m in the streets, 1 m in a room
+function trottBoost(t, k, kick = 0) { const d = drone; d.miniK = d.miniT > 0 ? Math.max(d.miniK || 1, k) : k; d.miniT = Math.max(d.miniT || 0, t); d.kickV = (d.kickV || 0) + kick * 1.5 * carK(); d.wheelie = Math.max(d.wheelie || 0, 0.22 + kick * 0.3); }
 function trottRelease(reward) {
-  const d = drone, tier = d.tier || 0, held = d.driftT || 0; d.drift = 0; d.driftT = 0; d.tier = 0; d.holdSpent = !reward;
-  if (reward && tier) { trottBoost(CAR.MINI_T[tier], CAR.MINI[tier], 0.3 + 0.22 * tier); d.gauge = Math.min(1, (d.gauge || 0) + 0.1 * tier); sfx.turbo(tier); trottSay(tier); trottScore(60 * tier + Math.round(held * 40), ['', 'Dérapage bleu', 'Dérapage pastis', 'Dérapage rose'][tier]); }
+  const d = drone, tier = d.tier || 0, pts = Math.round(d.driftPts || 0), deg = Math.round(d.driftMax || 0), dir = d.drift; d.drift = 0; d.driftT = 0; d.tier = 0; d.driftPts = 0; d.driftMax = 0; d.near = 0; d.holdSpent = !reward;
+  if (!reward) return;
+  const chained = d.lastDrift && d.lastDrift.dir === -dir && d.t - d.lastDrift.t < 1.2;                 // straight from one slide into the other
+  if (tier) { trottBoost(CAR.MINI_T[tier], CAR.MINI[tier], 0.3 + 0.22 * tier); d.gauge = Math.min(1, (d.gauge || 0) + 0.1 * tier); sfx.turbo(tier); trottSay(tier); }
+  if (tier || pts > 25) { trottScore(60 * tier + pts + (chained ? 150 : 0), (chained ? 'Enchaîné · ' : '') + `Dérapage ${deg}°`); d.lastDrift = { dir, t: d.t }; }
+}
+function trottSpin() {                                                                  // too much angle: it comes round, and the charge is lost
+  const d = drone; d.drift = 0; d.driftT = 0; d.tier = 0; d.driftPts = 0; d.driftMax = 0; d.holdSpent = true; d.stumble = 1; d.shake = Math.max(d.shake, 0.5); trott.combo = 0; sfx.oops();
+  if (game.state === 'play') showBanner('Tête-à-queue !', 'Trop d\'angle', 900, 'bad');
 }
 function driveCar(dt) {
-  const d = drone, fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), rx = -fz, rz = fx, T = input.throttle, st = input.roll, hold = input.brake > 0.5, press = hold && !d.holdWas;
+  const d = drone, K = carK(), fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), rx = -fz, rz = fx, T = input.throttle, st = input.roll, hold = input.brake > 0.5, press = hold && !d.holdWas;
   let vF = d.vel.x * fx + d.vel.z * fz, vR = d.vel.x * rx + d.vel.z * rz; const v0 = vF;
-  if (d.kickV) { vF = Math.max(vF, 0) + d.kickV; d.kickV = 0; } if (d.stumble) { vF *= 0.5; d.stumble = 0; }
-  const sp = Math.abs(vF); trottPadHits(dt);
-  d.miniT = Math.max(0, (d.miniT || 0) - dt); d.gauge = d.gauge || 0; d.wheelie = Math.max(0, (d.wheelie || 0) - dt * 0.9); if (!hold) d.holdSpent = false;
-  const turbo = input.boost > 0.5 && d.gauge > 0.01 && vF > -0.1, mini = d.miniT > 0, vmax = CAR.VMAX * (turbo ? CAR.TURBO : mini ? d.miniK || 1.24 : d.drift ? 1.04 : 1);
+  if (d.kickV) { vF = Math.max(vF, 0) + d.kickV; d.kickV = 0; } if (d.stumble) { vF *= 0.45; vR *= 0.3; d.stumble = 0; }
+  const sp = Math.abs(vF), ground = d.grounded || d.airT < 0.07;                          // a moment of grace over a bump: it still drives, and still jumps
+  trottPadHits(dt); trottTraffic(dt); trottSardineHits(dt);
+  d.miniT = Math.max(0, (d.miniT || 0) - dt); d.gauge = d.gauge || 0; d.wheelie = Math.max(0, (d.wheelie || 0) - dt * 0.9); if (!hold) d.holdSpent = false; d.launch = Math.max(0, (d.launch || 0) - dt);
+  const turbo = input.boost > 0.5 && d.gauge > 0.01 && vF > -0.1, mini = d.miniT > 0, vmax = CAR.VMAX * K * (turbo ? CAR.TURBO : mini ? d.miniK || 1.08 : 1);
   if (turbo) { d.gauge = Math.max(0, d.gauge - dt / 3.4); if (!d.turbo) { sfx.turbo(2); d.wheelie = Math.max(d.wheelie, 0.3); d.shake = Math.max(d.shake, 0.35); } } d.turbo = turbo;
-  if (d.drift && (!hold || sp < 0.7)) trottRelease(sp >= 0.7);
-  if (d.grounded) {
-    const turning = Math.abs(st) > 0.25 && vF > 1.1;
-    if (press) { d.hopV = turning ? CAR.HOP_DRIFT : CAR.HOP; sfx.hop(); }                 // a jump; with the bars turned, a small hop into a drift
-    if (hold && !d.drift && !d.holdSpent && turning) { d.drift = Math.sign(st); d.driftT = 0; d.tier = 0; }   // Space held and the bars turned: it slides, also when landing from a jump
-    const acc = CAR.ACC * (turbo ? 2.3 : mini ? 1.9 : 1), gas = Math.max(T, turbo || mini ? 1 : 0), u = clamp(vF / vmax, 0, 1);
-    if (gas > 0.02) vF += (vF < -0.05 ? CAR.BRAKE : acc * (1 - u * u)) * gas * dt;       // pulls hard until close to top speed
-    else if (T < -0.02) vF -= (vF > 0.05 ? CAR.BRAKE : CAR.ACC * 0.6 * Math.max(0, 1 + vF / CAR.VREV)) * -T * dt;
-    vF -= vF * 0.32 * dt; if (vF > vmax) vF -= (vF - vmax) * 2.0 * dt;                   // rolling drag; speed above the limit bleeds off after a boost
+  if (d.drift) {
+    if (hold && d.driftBy !== 'hold') d.driftBy = 'hold';
+    const keep = d.driftBy === 'hold' ? hold : T < -0.3 || st * d.drift > 0.3;             // a brake slide lasts while the brake or the bars hold it
+    if (!keep || Math.hypot(vF, vR) < 0.7 * K) { const ok = Math.hypot(vF, vR) >= 0.7 * K, paid = ok && d.tier > 0; trottRelease(ok); if (paid) { vF = Math.hypot(vF, vR) * 0.98; vR = 0; } }   // it leaves the way the nose points
+  }
+  // engine and brakes
+  const gas = Math.max(T, turbo || mini ? 1 : 0), u = clamp(vF / vmax, 0, 1); let drive = 0, brakeA = 0;
+  if (gas > 0.02) drive = vF < -0.05 ? CAR.BRAKE * gas : CAR.ACC * (turbo ? 2.1 : mini ? 1.7 : 1) * (0.06 + 0.94 * Math.pow(1 - u, 1.5)) * gas;   // pulls hard from rest, the last km/h take a long straight
+  if (T < -0.02 && gas <= 0.02) {
+    if (vF > 0.08) { d.brakeK = Math.min(1, (d.brakeK || 0) + dt * 7); brakeA = CAR.BRAKE * -T * (0.35 + 0.65 * d.brakeK); d.revT = 0; }
+    else { d.revT = (d.revT || 0) + dt; d.brakeK = 0; if (d.revT > 0.22) drive = -CAR.ACC * 0.6 * Math.max(0, 1 + vF / CAR.VREV) * -T; else if (vF > 0) vF = 0; }
+  } else { d.brakeK = 0; d.revT = 0; }
+  d.braking = ground && brakeA > 0 ? d.brakeK : 0;
+  if (ground) {
+    const turning = Math.abs(st) > 0.25 && vF > 1.1 * K;
+    if (press && !d.launch) { d.hopV = (turning ? CAR.HOP_DRIFT : CAR.HOP) * (K < 1 ? 0.8 : 1); d.jump = turning ? 0 : CAR.HOP_HOLD; d.launch = 0.2; sfx.hop(); }   // a jump; with the bars turned, a small hop into a drift
+    if (!d.drift && turning && ((hold && !d.holdSpent) || (brakeA > 0 && T < -0.6 && Math.abs(st) > 0.6 && vF > 2.6 * K))) {
+      d.drift = Math.sign(st); d.driftBy = hold ? 'hold' : 'brake'; d.driftT = 0; d.tier = 0; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.near = 0; if (d.driftBy === 'brake') sfx.skid(0.8);
+    }
+    const coast = gas <= 0.02 && T >= -0.02 ? 0.3 + 0.09 * sp : 0;
     d.steer = damp(d.steer, st * 0.5, 14, dt);
     if (d.drift) {
-      const k = st * d.drift;                                                           // +1: steering into the slide, -1: holding it wide
-      d.yawRate = damp(d.yawRate, -d.drift * (1.55 + 1.35 * k), 10, dt); vR = damp(vR, -d.drift * 0.3 * sp, 7, dt);
-      vF += Math.abs(vR * d.yawRate) * dt;                                              // the slide is for show: it does not eat the speed
-      d.driftT += dt * (0.8 + 0.5 * Math.max(0, k)); d.gauge = Math.min(1, d.gauge + dt * 0.06);
+      const dir = d.drift, k = st * dir, s = Math.hypot(vF, vR), a = Math.atan2(-dir * vR, vF);        // a: how far the nose points inside the travel
+      const q = clamp(0.55 + 0.5 * k + (turbo ? 0.08 : 0) - (gas < 0.1 ? 0.06 : 0), 0.12, 1.06);       // the angle it settles at, as its sine: 33° hands off; bars fully in it never settles, and comes round in the end
+      const w = Math.min(CAR.WSPIN, CAR.SLIDE / Math.max(s, 1.2 * K) * q) + 1.8 * Math.exp(-d.driftAge / 0.12);   // with a flick as it breaks away
+      d.yawRate = damp(d.yawRate, -dir * w, 9, dt);
+      const a2 = a - CAR.SLIDE * clamp(Math.sin(a), -0.3, 1) / Math.max(s, 1.2 * K) * dt;               // the tyres pull the travel round towards the nose, harder the more sideways it is
+      let sN = s + (drive * Math.cos(a) - brakeA * 0.4 - CAR.SCRUB * K * Math.sin(a) ** 2 * (1 - 0.5 * gas) - coast) * dt; if (sN > vmax) sN -= (sN - vmax) * 1.6 * dt; sN = Math.max(0, sN);
+      vF = sN * Math.cos(a2); vR = -dir * sN * Math.sin(a2);
+      d.driftAge += dt; d.driftMax = Math.max(d.driftMax, a * 57.3); d.slipDeg = a * 57.3;
+      d.driftT += dt * (0.3 + clamp(a / 0.9, 0, 1)) * clamp(s / (4 * K), 0.6, 1.3); d.gauge = Math.min(1, d.gauge + dt * 0.06);
+      d.driftPts += dt * clamp(a, 0, 1.3) * 57.3 * (s / K) * 0.5 * (d.near > 0 ? 2 : 1);                // angle times speed, doubled along a wall
       const tier = d.driftT > CAR.TIERS[2] ? 3 : d.driftT > CAR.TIERS[1] ? 2 : d.driftT > CAR.TIERS[0] ? 1 : 0; if (tier > d.tier) { d.tier = tier; sfx.tier(tier); d.shake = Math.max(d.shake, 0.12 * tier); }
+      if (a > 1.75) trottSpin(); else if (a < -0.35 && d.driftAge > 0.3) trottRelease(false);
     } else {
-      const quick = CAR.YAW * (1 - 0.18 * clamp((sp - 2.2) / 2.5, 0, 1));                 // a touch calmer flat out, so a boost stays steerable
-      d.yawRate = damp(d.yawRate, -st * Math.min(quick, sp / CAR.RMIN) * (vF < 0 ? -1 : 1), 13, dt);
-      vR += clamp(-vR * 16, -CAR.GRIP, CAR.GRIP) * dt;
+      vF += drive * dt; if (brakeA) vF = Math.max(0, vF - brakeA * dt); if (coast) vF -= Math.sign(vF) * Math.min(Math.abs(vF), coast * dt);
+      if (vF > vmax) vF -= (vF - vmax) * 1.6 * dt;                                         // speed above the limit bleeds off after a boost
+      const quick = Math.min(CAR.YAW, sp / CAR.RMIN, CAR.ALAT * K / Math.max(sp, 0.01));     // on the spot at walking pace; at speed, what the tyres hold
+      d.yawRate = damp(d.yawRate, -st * quick * (vF < 0 ? -1 : 1), sp > 3 * K ? 10 : 13, dt);
+      vR += clamp(-vR * 16, -CAR.GRIP, CAR.GRIP) * dt; d.slipDeg = 0;
     }
     d.slip = d.drift ? 0.6 : Math.abs(vR);
   } else {
-    d.yawRate = damp(d.yawRate, -st * 1.5, 5, dt);                                       // a little say in the air
-    if (press && !d.trick && d.airT > 0.05) { const spin = Math.abs(st) > 0.4; d.trick = { spin, dir: spin ? Math.sign(st) : 1, t: 0, dur: spin ? 0.42 : 0.3 }; sfx.trick(); }
+    d.yawRate = damp(d.yawRate, -st * 1.7, 5, dt);                                       // a little say in the air
+    if (press && !d.trick && d.airT > 0.08) { const flip = T < -0.4, spin = !flip && Math.abs(st) > 0.4; d.trick = { flip, spin, dir: spin ? Math.sign(st) : 1, t: 0, dur: flip ? 0.52 : spin ? 0.42 : 0.3 }; sfx.trick(); }
   }
-  if (d.trick) { d.trick.t += dt; if (d.trick.t >= d.trick.dur) { d.tricks = (d.tricks || 0) + 1; d.trickName = d.trick.spin ? '360' : 'Tailwhip'; d.trick = null; sfx.tier(2); } }
+  if (d.jump > 0) { if (hold && !d.grounded) { d.vel.y += G * 0.93 * dt; d.jump -= dt; } else if (!hold) d.jump = 0; }   // Space held: it keeps rising
+  if (d.trick) { d.trick.t += dt; if (d.trick.t >= d.trick.dur) { d.tricks = (d.tricks || 0) + 1; d.trickPts = (d.trickPts || 0) + (d.trick.flip ? 400 : 250); d.trickName = d.trick.flip ? 'Backflip' : d.trick.spin ? '360' : 'Tailwhip'; d.trick = null; sfx.tier(2); } }
   d.holdWas = hold;
-  d.vel.x = fx * vF + rx * vR; d.vel.z = fz * vF + rz * vR; d.vel.y -= G * dt; if (d.hopV) { d.vel.y = Math.max(d.vel.y, d.hopV); d.hopV = 0; }
+  d.vel.x = fx * vF + rx * vR; d.vel.z = fz * vF + rz * vR; d.vel.y -= G * dt; if (d.hopV) { d.vel.y = Math.max(d.vel.y, d.hopV); d.hopV = 0; d.launch = Math.max(d.launch, 0.2); }
   d.yaw += d.yawRate * dt; d.vF = vF;
-  d.pitch = damp(d.pitch, clamp((vF - v0) / dt * 0.01, -0.1, 0.12) + d.wheelie + (d.grounded ? 0 : clamp(d.vel.y * 0.1, -0.22, 0.25)), 9, dt);   // nose up on a boost and on the way up, down on the way back
-  d.roll = damp(d.roll, clamp(d.yawRate * vF * 0.07, -0.5, 0.5) - (d.drift || 0) * 0.1, 8, dt);   // lean into the turn
+  d.pitch = damp(d.pitch, clamp((vF - v0) / dt * 0.016, -0.2, 0.12) + d.wheelie + (d.grounded ? 0 : clamp(d.vel.y * 0.1, -0.22, 0.25)), 9, dt);   // nose up on a boost and on the way up, down under the brakes and on the way back
+  d.roll = damp(d.roll, clamp(d.yawRate * vF * 0.05, -0.55, 0.55) - (d.drift || 0) * 0.1, 8, dt);   // lean into the turn
   d.quat.setFromEuler(_e.set(0, d.yaw, 0)); d.thrust = Math.abs(vF);
   if (world.city && d.grounded) d.quat.premultiply(_q.setFromUnitVectors(_up.set(0, 1, 0), citySlope(d.pos.x, d.pos.z, _t)));   // it sits on the slope of the street
 }
@@ -1694,9 +1737,7 @@ function updateDrone(dt) {
     d.spin.multiplyScalar(1 - 1.2 * dt);
     if (d.t > (plane ? 1.3 : 1.7)) { respawnDrone(); return; }
   }
-  d.pos.addScaledVector(d.vel, dt);
-  d.grounded = false;
-  collideSphere(d.pos, craftR(), (n) => {
+  const onHit = (n) => {
     const vn = d.vel.dot(n), floorish = n.y > 0.7;
     if (floorish) d.grounded = true;
     if (vn >= 0) return;
@@ -1707,8 +1748,9 @@ function updateDrone(dt) {
       if (!floorish) {
         const hs = Math.hypot(d.vel.x, d.vel.z); if (hs > 0.5) { const dy = Math.atan2(Math.sin(Math.atan2(-d.vel.x, -d.vel.z) - d.yaw), Math.cos(Math.atan2(-d.vel.x, -d.vel.z) - d.yaw)); if (Math.abs(dy) < 1.15) { d.yaw += dy * 0.6; d.yawRate *= 0.5; } }
         if (impact > 0.9) { sfx.bump(impact + 0.5); d.shake = Math.min(0.7, impact / 3); if (d.drift) trottRelease(false); }
+        if (impact > 3.2 * carK()) trottOuch(impact);                                   // a wall met head on at speed
       }
-      if (floorish && d.airT > 0.34) trottLand(d.airT, impact);
+      if (floorish && d.airT > 0.34) { trottLand(d.airT, impact); d.airT = 0; }
       return;
     }
     if (plane) {
@@ -1722,7 +1764,16 @@ function updateDrone(dt) {
     _t.copy(d.vel).addScaledVector(n, -d.vel.dot(n)); d.vel.addScaledVector(_t, -0.12);
     if (impact > 5.0) { crashDrone(); return; }
     if (impact > 1.1) { sfx.bump(impact); d.shake = Math.min(1, impact / 5); d.pr += rand(-1, 1) * impact * 1.4; d.rr += rand(-1, 1) * impact * 1.4; }
-  });
+  };
+  // at 90 km/h the scooter covers more than its own size in a step: the move is cut so that no wall is stepped through
+  const nSub = car ? clamp(Math.ceil(Math.hypot(d.vel.x, d.vel.z) * dt / 0.025), 1, 6) : 1, wasDown = d.grounded;
+  d.grounded = false;
+  for (let i = 0; i < nSub; i++) { d.pos.addScaledVector(d.vel, dt / nSub); collideSphere(d.pos, craftR(), onHit); }
+  if (car && d.state === 'fly' && world.groundAt) {                                  // it follows the ground over a gentle crest, and takes off from a sharp one
+    const gy = world.groundAt(d.pos.x, d.pos.z), rate = (gy - (d.gy0 ?? gy)) / dt;
+    if (!d.grounded && wasDown && !d.launch && d.pos.y - CAR_R - gy < 0.08 && (d.gr0 || 0) - rate < 2.5 * G * dt + 0.02) { d.pos.y = gy + CAR_R; d.vel.y = Math.min(d.vel.y, rate); d.grounded = true; }
+    d.gy0 = gy; d.gr0 = d.grounded ? rate : 0;
+  }
   d.airT = d.grounded ? 0 : d.airT + dt;
   if (d.state === 'fly') {
     if (car) d.landed = d.vel.length() < 0.08;
@@ -2043,7 +2094,7 @@ function watchFrameRate(rawDt) {
 function renderFrame(dt, now) {
   const u = fx.lens.uniforms, playing = game.state === 'play', fpv = playing && viewOf() === 'fpv' && drone.state !== 'held', sp = drone.vel.length(), pursuit = playing && (isPlane() || isCar()) && !fpv;
   fx.k = damp(fx.k, fpv || (game.state === 'replay' && rp.onboard) ? 0.24 : pursuit ? 0.11 : playing ? 0.06 : 0.03, 6, dt);
-  fx.blur = damp(fx.blur, (fpv || pursuit) && drone.state === 'fly' ? clamp(isPlane() ? (sp - 1.1) / 1.2 : isCar() ? (sp - 1.6) / 1.6 : (sp - 2.2) / 6, 0, 1) * (isPlane() ? 0.03 : isCar() ? 0.045 : 0.07) : 0, 5, dt);
+  fx.blur = damp(fx.blur, (fpv || pursuit) && drone.state === 'fly' ? clamp(isPlane() ? (sp - 1.1) / 1.2 : isCar() ? (sp - 2.4 * carK()) / (4.4 * carK()) : (sp - 2.2) / 6, 0, 1) * (isPlane() ? 0.03 : isCar() ? 0.045 : 0.07) : 0, 5, dt);
   fx.letter = damp(fx.letter, game.state === 'play' ? 0 : 0.085, 4, dt);
   fx.danger = damp(fx.danger, game.state === 'play' && (dog.state === 'crouch' || dog.state === 'jump') ? 1 : game.state === 'play' && dog.state === 'chase' ? 0.3 + 0.2 * Math.sin(now * 0.008) : 0, 8, dt);
   fx.fade = Math.min(1, fx.fade + dt * 0.9);
@@ -2064,7 +2115,7 @@ function recPush() {
   }
   const o = rec.n * RS, a = rec.data, d = drone;
   a[o] = d.pos.x; a[o + 1] = d.pos.y; a[o + 2] = d.pos.z; a[o + 3] = d.quat.x; a[o + 4] = d.quat.y; a[o + 5] = d.quat.z; a[o + 6] = d.quat.w;
-  a[o + 7] = isPlane() ? d.throttle : isCar() ? clamp(d.thrust / 3, 0, 1) : clamp(d.thrust / (G * 2.2), 0, 1); a[o + 8] = CRAFT_STATES.indexOf(d.state) + (d.landed ? 4 : 0); a[o + 9] = game.next;
+  a[o + 7] = isPlane() ? d.throttle : isCar() ? clamp(d.thrust / 8, 0, 1) : clamp(d.thrust / (G * 2.2), 0, 1); a[o + 8] = CRAFT_STATES.indexOf(d.state) + (d.landed ? 4 : 0); a[o + 9] = game.next;
   a[o + 10] = dog.pos.x; a[o + 11] = dog.pos.y; a[o + 12] = dog.pos.z; a[o + 13] = dog.heading; a[o + 14] = DOG_STATES.indexOf(dog.state); a[o + 15] = dog.speed;
   rec.n++;
 }
@@ -2140,7 +2191,7 @@ function updateReplay(dt) {
   d.pos.set(lerp(a[o], a[p], k), lerp(a[o + 1], a[p + 1], k), lerp(a[o + 2], a[p + 2], k));
   d.quat.copy(_rq.set(a[o + 3], a[o + 4], a[o + 5], a[o + 6])).slerp(_rq2.set(a[p + 3], a[p + 4], a[p + 5], a[p + 6]), k);
   const code = a[k < 0.5 ? o + 8 : p + 8], pw = lerp(a[o + 7], a[p + 7], k); d.state = CRAFT_STATES[code & 3]; d.landed = code >= 4;
-  if (isPlane()) d.throttle = pw; else if (isCar()) { d.thrust = pw * 3; d.yaw = Math.atan2(2 * (d.quat.x * d.quat.z + d.quat.w * d.quat.y), 1 - 2 * (d.quat.x * d.quat.x + d.quat.y * d.quat.y)); } else d.thrust = pw * G * 2.2;
+  if (isPlane()) d.throttle = pw; else if (isCar()) { d.thrust = pw * 8; d.yaw = Math.atan2(2 * (d.quat.x * d.quat.z + d.quat.w * d.quat.y), 1 - 2 * (d.quat.x * d.quat.x + d.quat.y * d.quat.y)); } else d.thrust = pw * G * 2.2;
   recVel(rp.t, d.vel);
   if (d.state === 'crash' && !rp.wasCrash) rp.crashT = rp.t; rp.wasCrash = d.state === 'crash';
   const next = a[o + 9];
@@ -2868,6 +2919,7 @@ function buildCity(D, opt = {}) {
       segs.push([x - bx * 1.8 / S, z - bz * 1.8 / S, x + bx * 1.8 / S, z + bz * 1.8 / S, gy, gy + 1.5 / S, 0.82 / S]);
     });
     body.castShadow = cabin.castShadow = body.receiveShadow = true; G.add(body, cabin, wheel);
+    city.cars = cars.map(([x, z, yaw]) => [x, z, yaw, groundAt(x, z), -9]); city.carGrid = new Map(); city.cars.forEach((c, i) => { const k = Math.floor(c[1] / 1.2) * 8192 + Math.floor(c[0] / 1.2), L = city.carGrid.get(k); if (L) L.push(i); else city.carGrid.set(k, [i]); });   // for the scooter: cars to clear, cars to brush
     city.furniture = { lamps: lamps.length, cars: cars.length }; }
 
   if (Hd.kiosque) buildKiosque(Hd.kiosque, groundAt, segs, S);
@@ -3906,23 +3958,91 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
    the rider leaning, crouching and kicking off, sparks under the rear wheel that change colour as a drift charges
    (blue, pastis yellow, pink), the sky-blue flame of the turbo, and the gauge at the bottom of the screen. */
 const trott = { pts: null, n: 320, head: 0, pos: null, col: null, vel: null, life: null, base: null, emit: 0, wind: 0, skid: 0, say: 0, tierShown: -1, gaugeShown: -1,
-  pads: [], padG: null, padKey: '', style: 0, combo: 0, comboT: 0, runT: 0, styleShown: '' };
+  pads: [], padG: null, padKey: '', probe: 0, smoke: 0, kmh: -1, style: 0, combo: 0, comboT: 0, runT: 0, styleShown: '' };
 const TROT_TIER = [0xd9d4c8, 0x35b8ff, 0xffd23a, 0xff5fa8], TROT_WORDS = [[], ['Zou !', 'Allez !', 'Vé !'], ['Tarpin bien !', 'Oh fan !', 'Ça glisse !'], ['Fada !', 'Dégun fait mieux !', 'Mamma mia !']];
 const _ta = new V3(), _tb = new V3(), _tc = new V3(), _tq = new THREE.Quaternion(), _ty = new V3(0, 1, 0);
 
 function trottSay(tier) { if (game.state !== 'play') return; const w = TROT_WORDS[tier]; if (w && w.length && performance.now() - trott.say > 1500) { trott.say = performance.now(); showBanner(w[(Math.random() * w.length) | 0], tier === 3 ? 'Turbo rose' : tier === 2 ? 'Turbo pastis' : 'Mini-turbo', 900); } }
 function trottLand(air, impact) {
   const d = drone;
-  if (d.trick && d.trick.t >= d.trick.dur * 0.72) { d.tricks = (d.tricks || 0) + 1; d.trickName = d.trick.spin ? '360' : 'Tailwhip'; d.trick = null; }   // all but done: it counts
-  if (d.trick) { d.trick = null; d.tricks = 0; d.stumble = 1; d.shake = Math.max(d.shake, 0.5); sfx.oops(); trott.combo = 0; if (game.state === 'play') showBanner('Aïe !', 'Figure pas finie', 800, 'bad'); }
-  else if (d.tricks) { const n = d.tricks; d.tricks = 0; trottBoost(0.7 + 0.25 * n, 1.3, 0.35); d.gauge = Math.min(1, (d.gauge || 0) + 0.14 * n); sfx.turbo(Math.min(3, n)); trottScore(250 * n, n > 1 ? `${n} figures` : d.trickName); if (game.state === 'play') showBanner(n > 1 ? 'Combo !' : d.trickName + ' !', n > 1 ? `${n} figures en l'air` : 'Posé propre', 900, 'good'); }
-  else if (air > 0.62) { trottBoost(0.4 + Math.min(0.6, air * 0.5), 1.24, 0.15); d.gauge = Math.min(1, (d.gauge || 0) + 0.06 + Math.min(0.12, air * 0.1)); sfx.turbo(1); trottScore(Math.round(air * 120), 'Saut'); if (air > 1.0) trottSay(2); }
+  const cars = d.over ? d.over.size : 0; d.over = null; let fell = false;
+  if (d.trick && d.trick.t >= d.trick.dur * 0.72) { d.tricks = (d.tricks || 0) + 1; d.trickPts = (d.trickPts || 0) + (d.trick.flip ? 400 : 250); d.trickName = d.trick.flip ? 'Backflip' : d.trick.spin ? '360' : 'Tailwhip'; d.trick = null; }   // all but done: it counts
+  if (d.trick) { d.trick = null; d.tricks = 0; d.trickPts = 0; d.stumble = 1; fell = true; d.shake = Math.max(d.shake, 0.5); sfx.oops(); trott.combo = 0; if (game.state === 'play') showBanner('Aïe !', 'Figure pas finie', 800, 'bad'); }
+  else if (d.tricks) { const n = d.tricks, pts = d.trickPts || 250 * n; d.tricks = 0; d.trickPts = 0; trottBoost(0.7 + 0.25 * n, 1.15, 0.35); d.gauge = Math.min(1, (d.gauge || 0) + 0.14 * n); sfx.turbo(Math.min(3, n)); trottScore(pts, n > 1 ? `${n} figures` : d.trickName); if (game.state === 'play') showBanner(n > 1 ? 'Combo !' : d.trickName + ' !', n > 1 ? `${n} figures en l'air` : 'Posé propre', 900, 'good'); }
+  else if (air > 0.8) { trottBoost(0.4 + Math.min(0.6, air * 0.5), 1.1, 0.15); d.gauge = Math.min(1, (d.gauge || 0) + 0.06 + Math.min(0.12, air * 0.1)); sfx.turbo(1); trottScore(Math.round(air * 120), 'Saut'); if (air > 1.2) trottSay(2); }
+  if (cars && !fell) { d.gauge = Math.min(1, (d.gauge || 0) + 0.15 * cars); trottBoost(0.8, 1.12, 0.25); trottScore(300 * cars, cars > 1 ? `${cars} voitures sautées` : 'Voiture sautée'); if (game.state === 'play') showBanner(cars > 1 ? `${cars} d'un coup !` : 'Par-dessus !', cars > 1 ? 'Voitures sautées' : 'Voiture sautée', 900, 'good'); }
   for (let i = 0; i < 10; i++) trottEmit(d.pos.x + rand(-0.04, 0.04), d.pos.y - CAR_R + 0.01, d.pos.z + rand(-0.04, 0.04), rand(-0.5, 0.5), rand(0.1, 0.5), rand(-0.5, 0.5), 0.35, 0xcfc8b8);
 }
 /* Style: every drift, jump, trick, pad and gate scores; chained within a few seconds, each one counts for more. */
-function trottScore(pts, what) {
-  const T = trott, now = performance.now(); T.combo = now - T.comboT < 3500 ? Math.min(9, T.combo + 1) : 1; T.comboT = now; T.style += pts * T.combo;
+function trottScore(pts, what, chain = true) {                                         // chain false: it keeps the chain alive without lengthening it
+  const T = trott, now = performance.now(); T.combo = now - T.comboT < 3500 ? (chain ? Math.min(9, T.combo + 1) : Math.max(1, T.combo)) : 1; T.comboT = now; T.style += pts * T.combo;
   const el = $('style'); if (el) { $('style-pts').textContent = String(T.style); $('style-what').textContent = `${what} +${pts * T.combo}`; $('style-combo').textContent = T.combo > 1 ? `×${T.combo}` : ''; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+}
+function trottOuch(impact) {                                                           // head on into something solid
+  const d = drone; if (d.t - (d.ouchT ?? -9) < 0.8 && d.t >= (d.ouchT ?? 0)) return; d.ouchT = d.t; d.stumble = 1; trott.combo = 0; d.shake = Math.max(d.shake, 0.6); sfx.oops();
+  if (game.state === 'play') showBanner('Aïe !', 'Ça, ça ne bouge pas', 800, 'bad');
+}
+/* Parked cars are part of the game: cleared in a jump they pay on landing, brushed at speed they pay a little, and keep the chain going.
+   A slide that runs along a wall counts double. */
+function trottTraffic(dt) {
+  const d = drone; d.near = Math.max(0, (d.near || 0) - dt); if (d.state !== 'fly') return;
+  if (d.drift && d.grounded && ((trott.probe = (trott.probe + 1) % 4) === 0)) {
+    const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), ox = fz * d.drift, oz = -fx * d.drift, k = world.city ? 1 : 0.6, y = d.pos.y + 0.06;      // the side the tail swings to
+    if (pointBlocked(d.pos.x + ox * 0.3 * k, y, d.pos.z + oz * 0.3 * k) || pointBlocked(d.pos.x + (ox * 0.3 + fx * 0.2) * k, y, d.pos.z + (oz * 0.3 + fz * 0.2) * k)) { if (!d.near) trottScore(30, 'Au ras du mur'); d.near = 0.3; }
+  }
+  const C = world.city && !world.monde ? city.cars : null; if (!C) return;
+  const x = d.pos.x - city.off.x, z = d.pos.z - city.off.z, y = d.pos.y - CAR_R - city.off.y, ci = Math.floor(x / 1.2), cj = Math.floor(z / 1.2), sp = Math.hypot(d.vel.x, d.vel.z);
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const L = city.carGrid.get((cj + dj) * 8192 + ci + di); if (!L) continue;
+    for (const id of L) {
+      const c = C[id], bx = Math.sin(c[2]), bz = Math.cos(c[2]), ux = x - c[0], uz = z - c[1], al = ux * bx + uz * bz, t = clamp(al, -0.45, 0.45), dist = Math.hypot(ux - bx * t, uz - bz * t);
+      if (!d.grounded && dist < 0.27 && y > c[3] + 0.36) (d.over || (d.over = new Set())).add(id);                                    // above its roof
+      else if (d.grounded && sp > 3.4 && Math.abs(al) < 0.3 && dist < 0.39 && y < c[3] + 0.3 && Math.abs(d.vel.x * bx + d.vel.z * bz) > 0.85 * sp && (d.t - c[4] > 4 || d.t < c[4])) {
+        c[4] = d.t; d.gauge = Math.min(1, (d.gauge || 0) + 0.03); sfx.near(); trottScore(40, 'Frôlé');                                    // abeam, a hand's width away
+      }
+    }
+  }
+}
+/* Sardines: schools of them along the wider streets, to pick up on the way. Each gives a little turbo and keeps the chain going,
+   a whole school pays more; every third school is strung over a jump. They come back after a while. */
+const sard = { mesh: null, key: '', n: 0, pos: null, mats: null, grid: new Map(), gone: [], clock: 0, chain: 0, chainT: -9, school: -1, inSchool: 0 };
+function trottSardines() {
+  const key = isCar() && world.city && !world.monde && city.data && city.data.head.roads ? `${world.cityId}:${city.data.head.roads.length}` : '';
+  if (key === sard.key) return; sard.key = key;
+  if (sard.mesh) { scene.remove(sard.mesh); sard.mesh.geometry.dispose(); sard.mesh.material.dispose(); sard.mesh = null; } sard.grid.clear(); sard.gone.length = 0; sard.n = 0; if (!key) return;
+  let seed = 4242; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, o = city.off, P = [], S = city.col.S;
+  for (const r of city.data.head.roads) {
+    if (r.w < 4.5 || P.length > 1500 * 4) continue; const pts = r.pts; let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (L < 14) continue;
+    const at = (s) => { for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (s <= l || i === pts.length - 1) { const t = l > 0 ? s / l : 0; return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t, Math.atan2(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])]; } s -= l; } return null; };
+    for (let s0 = 5 + rnd() * 12, k = 0; s0 + 6 < L - 4; s0 += 26 + rnd() * 14, k++) {
+      const arc = (P.length / 24 | 0) % 3 === 2, school = []; let ok = true;
+      for (let j = 0; j < 6 && ok; j++) { const q = at(s0 + j * 0.95), x = q[0] + o.x, z = q[1] + o.z, gy = world.groundAt(x, z), h = arc ? 0.2 + 0.52 * Math.sin((j + 0.5) / 6 * Math.PI) : 0.17; if (pointBlocked(x, gy + 0.1, z) || pointBlocked(x, gy + h, z) || pointBlocked(x, gy + h + 0.12, z)) ok = false; if (ok && city.carGrid) { const cx = Math.floor(q[0] / 1.2), cz = Math.floor(q[1] / 1.2); for (let dj = -1; dj <= 1 && ok; dj++) for (let di = -1; di <= 1 && ok; di++) for (const id of city.carGrid.get((cz + dj) * 8192 + cx + di) || []) if (Math.hypot(city.cars[id][0] - q[0], city.cars[id][1] - q[1]) < 0.75) ok = false; } school.push(x, gy + h, z, q[2]); }
+      if (ok) P.push(...school);
+    }
+  }
+  const n = sard.n = P.length / 4; if (!n) return; sard.pos = new Float32Array(P);
+  const geo = new THREE.LatheGeometry([[0, 0], [0.011, 0.012], [0.019, 0.036], [0.019, 0.062], [0.011, 0.092], [0.004, 0.106], [0.019, 0.13]].map(([a, b]) => new THREE.Vector2(a, b)), 10); geo.translate(0, -0.06, 0); geo.rotateX(Math.PI / 2); geo.scale(0.8, 1.7, 1.7);                 // a fat sardine, to be seen from a scooter at speed
+  const mat = new THREE.MeshStandardMaterial({ color: 0xcfeaff, emissive: 0x2fa8e0, emissiveIntensity: 1.3, metalness: 0.75, roughness: 0.22, side: THREE.DoubleSide });
+  mat.onBeforeCompile = (sh) => { sh.uniforms.uTime = amb.uni.uTime; sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  { float ph = uTime * 2.6 + instanceMatrix[3].x * 3.0 + instanceMatrix[3].z * 2.0, a = ph; transformed.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * transformed.xz; transformed.y += 0.012 * sin(ph * 0.7); }'); };
+  mat.customProgramCacheKey = () => 'sardine';
+  const m = sard.mesh = new THREE.InstancedMesh(geo, mat, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1); sard.mats = new Float32Array(n * 16);
+  for (let i = 0; i < n; i++) { M.compose(_ta.set(P[i * 4], P[i * 4 + 1], P[i * 4 + 2]), q.setFromEuler(e.set(0, P[i * 4 + 3], 0)), one); m.setMatrixAt(i, M); M.toArray(sard.mats, i * 16); const k = Math.floor(P[i * 4 + 2] / 1.2) * 8192 + Math.floor(P[i * 4] / 1.2), L = sard.grid.get(k); if (L) L.push(i); else sard.grid.set(k, [i]); }
+  m.frustumCulled = false; m.userData.noAO = true; scene.add(m);
+}
+function trottSardineHits(dt) {
+  const d = drone, Sd = sard; if (!Sd.mesh || d.state !== 'fly') return; Sd.clock += dt;
+  while (Sd.gone.length && Sd.clock - Sd.gone[0][1] > 40) { const i = Sd.gone.shift()[0]; Sd.mesh.instanceMatrix.array.set(Sd.mats.subarray(i * 16, i * 16 + 16), i * 16); Sd.pos[i * 4 + 3] = Math.abs(Sd.pos[i * 4 + 3]) - 100; Sd.mesh.instanceMatrix.needsUpdate = true; }
+  const ci = Math.floor(d.pos.x / 1.2), cj = Math.floor(d.pos.z / 1.2), P = Sd.pos;
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+    const L = Sd.grid.get((cj + dj) * 8192 + ci + di); if (!L) continue;
+    for (const i of L) {
+      if (P[i * 4 + 3] > 50 || Math.hypot(P[i * 4] - d.pos.x, P[i * 4 + 2] - d.pos.z) > 0.24 || Math.abs(P[i * 4 + 1] - d.pos.y - 0.1) > 0.3) continue;
+      P[i * 4 + 3] += 100; Sd.gone.push([i, Sd.clock]); Sd.mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16); Sd.mesh.instanceMatrix.needsUpdate = true;       // a yaw past 50 marks it as taken
+      Sd.chain = Sd.clock - Sd.chainT < 1.5 ? Sd.chain + 1 : 1; Sd.chainT = Sd.clock; const school = (i / 6) | 0; Sd.inSchool = school === Sd.school ? Sd.inSchool + 1 : 1; Sd.school = school;
+      d.gauge = Math.min(1, (d.gauge || 0) + 0.025); sfx.sardine(Sd.chain);
+      if (Sd.inSchool === 6) { d.gauge = Math.min(1, d.gauge + 0.1); trottScore(150, 'Banc de sardines'); } else trottScore(10, 'Sardine', false);
+    }
+  }
 }
 function trottGate() { const d = drone; d.gauge = Math.min(1, (d.gauge || 0) + 0.18); trottScore(100, 'Porte'); }
 
@@ -3959,8 +4079,8 @@ function trottPadHits(dt) {
     P.cd -= dt; if (P.cd > 0) continue; const dx = d.pos.x - P.x, dz = d.pos.z - P.z, a = dx * P.ux + dz * P.uz, b = -dx * P.uz + dz * P.ux;
     if (Math.abs(a) > P.hl || Math.abs(b) > P.hw || d.pos.y - CAR_R - P.y > 0.25) continue;
     const along = d.vel.x * P.ux + d.vel.z * P.uz;
-    if (P.ramp) { if (along < 1.0 || !d.grounded) continue; P.cd = 1.2; d.hopV = 1.5 + 0.55 * Math.abs(d.vF || along); sfx.ramp(); d.gauge = Math.min(1, (d.gauge || 0) + 0.05); }
-    else { P.cd = 1.0; trottBoost(1.1, 1.4, along > 0 ? 0.7 : 0.2); d.gauge = Math.min(1, (d.gauge || 0) + 0.08); sfx.pad(); d.shake = Math.max(d.shake, 0.3); trottScore(50, 'Boost'); }
+    if (P.ramp) { if (along < 1.0 || !d.grounded) continue; P.cd = 1.2; d.hopV = Math.min(5.6, 1.5 + 0.55 * Math.abs(d.vF || along)); sfx.ramp(); d.gauge = Math.min(1, (d.gauge || 0) + 0.05); }
+    else { P.cd = 1.0; trottBoost(1.1, 1.2, along > 0 ? 0.6 : 0.2); d.gauge = Math.min(1, (d.gauge || 0) + 0.08); sfx.pad(); d.shake = Math.max(d.shake, 0.3); trottScore(50, 'Boost'); }
   }
 }
 
@@ -3978,7 +4098,7 @@ function trottFx(dt) {
     T.pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.035, map: toTex(c, true, false), vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true })); T.pts.frustumCulled = false; T.pts.renderOrder = 5; scene.add(T.pts);
   }
   const on = isCar() && (game.state === 'play' || game.state === 'replay'); T.pts.visible = on;
-  trottPads();
+  trottPads(); trottSardines(); if (sard.mesh) sard.mesh.visible = on;
   const sty = $('style'), showSty = isCar() && game.state === 'play'; if (sty.hidden === showSty) sty.hidden = !showSty;
   if (game.state === 'play') { if (game.time < T.runT - 0.5) { T.style = 0; T.combo = 0; $('style-pts').textContent = '0'; $('style-what').textContent = ''; $('style-combo').textContent = ''; } T.runT = game.time; }
   const hud = $('turbo'); if (hud.hidden !== !(isCar() && game.state === 'play')) hud.hidden = !(isCar() && game.state === 'play');
@@ -3987,11 +4107,16 @@ function trottFx(dt) {
   if (game.state === 'play' && d.state === 'fly') {
     const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), rx = -fz, rz = fx, bx = d.pos.x - fx * 0.11, by = d.pos.y - CAR_R + 0.012, bz = d.pos.z - fz * 0.11;
     if (d.drift && d.grounded) {
-      T.emit += dt * (26 + 26 * d.tier); const col = TROT_TIER[d.tier];
+      T.emit += dt * (20 + 26 * d.tier + 0.5 * Math.abs(d.slipDeg || 0)); const col = TROT_TIER[d.tier];
       while (T.emit >= 1) { T.emit--; const out = -d.drift * rand(0.3, 1.1), back = rand(0.2, 0.9); trottEmit(bx, by, bz, rx * out - fx * back + d.vel.x * 0.25, rand(0.25, 0.9 + 0.2 * d.tier), rz * out - fz * back + d.vel.z * 0.25, rand(0.18, 0.4), col); }
       if ((T.skid -= dt) <= 0) { T.skid = 0.085; sfx.skid(d.tier / 3); }
     }
     const sp = Math.abs(d.vF || 0);
+    if (d.grounded && sp > 1.2 && (d.braking > 0.6 || d.drift)) {                        // tyre smoke: a locked wheel, a slide
+      T.smoke += dt * (d.drift ? 10 + 0.5 * Math.abs(d.slipDeg || 0) : 34);
+      while (T.smoke >= 1) { T.smoke--; trottEmit(bx + rand(-0.02, 0.02), by + 0.01, bz + rand(-0.02, 0.02), d.vel.x * 0.2 + rand(-0.15, 0.15), rand(0.15, 0.5), d.vel.z * 0.2 + rand(-0.15, 0.15), rand(0.35, 0.7), 0x595650); }
+      if (!d.drift && (T.skid -= dt) <= 0) { T.skid = 0.11; sfx.skid(0.15); }
+    }
     if (sp > 2.5) {                                                                    // air rushing past: motes ahead that the scooter runs through
       T.wind += dt * (sp - 2.2) * 26;
       while (T.wind >= 1) { T.wind--; const ahead = rand(1.2, 3.6), sidew = rand(-1.1, 1.1); trottEmit(d.pos.x + fx * ahead + rx * sidew, d.pos.y + rand(0, 0.8), d.pos.z + fz * ahead + rz * sidew, 0, 0.5, 0, rand(0.35, 0.6), 0x5d7684); }
@@ -4011,8 +4136,10 @@ function trottFx(dt) {
   // gauge and drift lights
   if (game.state === 'play') {
     const gq = Math.round((d.gauge || 0) * 100); if (gq !== T.gaugeShown) { T.gaugeShown = gq; $('turbo-fill').style.width = gq + '%'; hud.classList.toggle('full', gq >= 99); }
-    const tier = d.drift ? d.tier + 1 : 0, key = tier + (d.turbo ? 10 : 0) + (d.miniT > 0 ? 20 : 0);
-    if (key !== T.tierShown) { T.tierShown = key; hud.dataset.tier = String(tier); hud.classList.toggle('on', !!d.turbo || d.miniT > 0); $('turbo-tag').textContent = d.turbo ? 'Turbo !' : d.miniT > 0 ? 'Zou !' : tier ? 'Dérapage' : 'Turbo'; }
+    const ang = d.drift ? Math.max(0, Math.round((d.slipDeg || 0) / 2) * 2) : 0, tier = d.drift ? d.tier + 1 : 0, key = tier + (d.turbo ? 10 : 0) + (d.miniT > 0 ? 20 : 0) + ang * 100 + (d.near > 0 ? 50 : 0);
+    if (key !== T.tierShown) { T.tierShown = key; hud.dataset.tier = String(tier); hud.classList.toggle('on', !!d.turbo || d.miniT > 0); $('turbo-tag').textContent = tier ? `${ang}°${d.near > 0 ? ' mur' : ''}` : d.turbo ? 'Turbo !' : d.miniT > 0 ? 'Zou !' : 'Turbo'; }
+    const kmh = Math.round(Math.abs(d.vF || 0) * (world.city ? city.col.S : 1) * 3.6); if (kmh !== T.kmh) { T.kmh = kmh; $('kmh').textContent = String(kmh); hud.classList.toggle('fast', kmh >= 80); }
+    if (d.state === 'fly' && d.grounded && Math.abs(d.vF || 0) > 0.8 * CAR.VMAX * carK() && T.combo > 0) T.comboT = performance.now();      // flat out, the chain does not run out
   }
 }
 
@@ -4032,17 +4159,19 @@ function syncTrott(dt) {
   // the whole machine leans, rears up on a boost and points into the slide
   G_.yaw = damp(G_.yaw, playing && d.drift ? -d.drift * (0.42 + 0.12 * input.roll * d.drift) : 0, 9, dt);
   const tr = playing ? d.trick : null, tp = tr ? clamp(tr.t / tr.dur, 0, 1) : 0, ease = tp * tp * (3 - 2 * tp);
-  d.deckG.rotation.y = tr && !tr.spin ? ease * Math.PI * 2 : 0;                           // tailwhip: the deck goes round the stem
+  d.deckG.rotation.y = tr && !tr.spin && !tr.flip ? ease * Math.PI * 2 : 0;               // tailwhip: the deck goes round the stem
   G_.tuck = damp(G_.tuck, tr && !tr.spin ? 1 : !d.grounded && playing ? 0.35 : 0, 14, dt);
-  d.carBody.rotation.set(d.pitch, G_.yaw + (tr && tr.spin ? -tr.dir * ease * Math.PI * 2 : 0), d.roll, 'YXZ'); d.carBody.position.y = Math.max(0, Math.sin(d.pitch)) * 0.108;                  // a wheelie turns about the rear wheel
+  const brk = playing ? d.braking || 0 : 0; G_.brk = damp(G_.brk || 0, brk, 10, dt); if (d.tail) d.tail.material.emissiveIntensity = brk > 0.05 ? 12 : 2.5;
+  const flip = tr && tr.flip ? ease * Math.PI * 2 : 0;
+  d.carBody.rotation.set(d.pitch + flip, G_.yaw + (tr && tr.spin ? -tr.dir * ease * Math.PI * 2 : 0), d.roll, 'YXZ'); d.carBody.position.y = Math.abs(Math.sin(d.pitch)) * 0.108 + (flip ? Math.sin(ease * Math.PI) * 0.16 : 0);   // a wheelie turns about the rear wheel, a hard stop about the front one
   const boost = playing && (d.turbo || d.miniT > 0);
   d.flame.visible = boost; if (boost) { const s = (d.turbo ? 1.25 : 0.9) * (0.8 + Math.random() * 0.4); d.flame.scale.set(s, s * (0.8 + Math.random() * 0.5), s); d.flame.material.color.setHex(d.turbo ? 0x8fdcff : TROT_TIER[1 + ((d.t * 14 | 0) % 3)]); }
   // rider
   G_.R.visible = !(game.state === 'play' && viewOf() === 'fpv' && d.state !== 'held');
   G_.crouch = damp(G_.crouch, boost ? 1 : d.drift ? 0.75 : !d.grounded ? 0.55 : clamp(sp / CAR.VMAX, 0, 1) * 0.35, 7, dt);
   const pushing = playing && d.grounded && input.throttle > 0.2 && vF > -0.1 && vF < 1.0 && !d.drift; G_.kickW = damp(G_.kickW, pushing ? 1 : 0, 8, dt); if (G_.kickW > 0.02) G_.kick += dt * (7 + sp * 3);
-  const c = G_.crouch, lean = 0.2 + 0.5 * c;
-  _hip.set(0, 0.214 - 0.05 * c + 0.03 * G_.tuck, 0.03 + 0.03 * c); G_.torso.position.copy(_hip); G_.torso.rotation.set(-lean, 0, 0);
+  const c = G_.crouch, lean = 0.2 + 0.5 * c - 0.3 * G_.brk;                               // under the brakes the rider sits back
+  _hip.set(0, 0.214 - 0.05 * c + 0.03 * G_.tuck - 0.02 * G_.brk, 0.03 + 0.03 * c + 0.035 * G_.brk); G_.torso.position.copy(_hip); G_.torso.rotation.set(-lean, 0, 0);
   G_.head.rotation.set(lean * 0.75, clamp(-d.steer * 0.9 - G_.yaw * 0.6, -0.8, 0.8), 0);
   for (let i = 0; i < 2; i++) {
     const sx = i ? 1 : -1;
@@ -4755,7 +4884,7 @@ function setDogAsleep(on) {
 /* The key list in the menu follows the craft and the mode. Letters are given for AZERTY, then QWERTY. */
 function renderKeys() {
   const rows = isCar() ? [
-    ['Flèches', 'Accélérer, freiner et reculer, tourner'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut. Maintenu en virage : dérapage, qui charge un mini-turbo (bleu, jaune, rose)'], ['Espace en l\'air', 'Figure : tailwhip, ou 360 avec une flèche. À finir avant de retomber'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, revenir à la dernière porte'],
+    ['Flèches', 'Accélérer, freiner (puis reculer), tourner. Jusqu\'à 90 km/h en ville'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut ; maintenu, il monte plus haut : de quoi passer une voiture'], ['Espace + virage', 'Dérapage. Guidon dans le virage : plus d\'angle, ça charge plus vite (bleu, jaune, rose). Trop : tête-à-queue. Relâchez : mini-turbo'], ['Frein + virage', 'À vive allure, l\'arrière décroche : dérapage au frein'], ['Espace en l\'air', 'Figure : tailwhip, 360 avec une flèche, backflip avec le frein. À finir avant de retomber'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, revenir à la dernière porte'],
   ] : isPlane() && settings.planeMode === 'mouse' ? [
     ['Souris', 'Vise : l\'avion s\'incline et tire pour suivre le cercle'], ['Z / S', 'Moteur plus, moteur moins (W / S)'], ['Q / D', 'Dérive (A / D)'],
     ['Flèches', 'Déplacent la visée sans souris'], ['C · R', 'Vue poursuite ou cockpit, revenir à la dernière porte'],
@@ -4770,7 +4899,7 @@ function renderKeys() {
   ] : [
     ['Z / S', 'Gaz : monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Incliner : avancer, reculer, glisser'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
   ];
-  const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut, dérapage (maintenue en virage), figure en l\'air'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
+  const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
   const el = $('keys'); el.textContent = '';
@@ -4822,20 +4951,22 @@ function updateCamera(dt) {
   }
   if (isCar()) {
     if (view === 'fpv' && d.state !== 'held') {                    // hood camera
-      fpvFov = damp(fpvFov, 86 + Math.min(12, sp * 3.5) + (d.turbo ? 14 : d.miniT > 0 ? 8 : 0), 4, dt); setFov(fpvFov);                  // the rider's eyes, over the bars
+      fpvFov = damp(fpvFov, 84 + 20 * Math.pow(clamp(sp / (CAR.VMAX * carK() * 1.2), 0, 1), 0.8) + (d.turbo ? 10 : d.miniT > 0 ? 6 : 0), 4, dt); setFov(fpvFov);                  // the rider's eyes, over the bars
       camera.quaternion.setFromEuler(_e.set(-0.24 + d.pitch * 0.5, d.yaw, d.roll * 0.55, 'YXZ')); camera.position.set(d.pos.x + Math.sin(d.yaw) * 0.035 + Math.cos(d.yaw) * d.roll * -0.12, d.pos.y + 0.34 - Math.abs(d.roll) * 0.05, d.pos.z + Math.cos(d.yaw) * 0.035 - Math.sin(d.yaw) * d.roll * -0.12); camPos.copy(camera.position); return;
     }
     // pursuit: low behind the car, turning a little late so a slide shows
-    fpvFov = damp(fpvFov, 62 + Math.min(12, sp * 3.5) + (d.turbo ? 16 : d.miniT > 0 ? 9 : 0), 3, dt); setFov(fpvFov);
-    d.camYaw += Math.atan2(Math.sin(d.yaw - d.camYaw), Math.cos(d.yaw - d.camYaw)) * (1 - Math.exp(-(d.drift ? 3.6 : 5.5) * dt));
-    const cx = Math.sin(d.camYaw), cz = Math.cos(d.camYaw), CD = 0.82 - (d.turbo ? 0.1 : 0), CH = 0.3; let ok = 0;
+    const sk = clamp(sp / (CAR.VMAX * carK() * 1.2), 0, 1);                                // the faster, the wider the lens and the further back
+    fpvFov = damp(fpvFov, 60 + 24 * Math.pow(sk, 0.8) + (d.turbo ? 10 : d.miniT > 0 ? 6 : 0), 3, dt); setFov(fpvFov);
+    const hs = Math.hypot(d.vel.x, d.vel.z), way = d.drift && hs > 0.5 ? d.yaw + Math.atan2(Math.sin(Math.atan2(-d.vel.x, -d.vel.z) - d.yaw), Math.cos(Math.atan2(-d.vel.x, -d.vel.z) - d.yaw)) * 0.6 : d.yaw;   // in a slide it looks along the travel: the scooter shows side on
+    d.camYaw += Math.atan2(Math.sin(way - d.camYaw), Math.cos(way - d.camYaw)) * (1 - Math.exp(-(d.drift ? 4.5 : 5.5) * dt));
+    const cx = Math.sin(d.camYaw), cz = Math.cos(d.camYaw), CD = 0.82 + 0.26 * sk - (d.turbo ? 0.1 : 0), CH = 0.3 + 0.05 * sk; let ok = 0;
     for (let s = 1; s <= 8; s++) { const f = s / 8; if (pointBlocked(d.pos.x + cx * CD * f, d.pos.y + 0.1 + CH * f, d.pos.z + cz * CD * f)) break; ok = f; }
     _v.set(d.pos.x + cx * CD * ok, d.pos.y + 0.12 + CH * ok, d.pos.z + cz * CD * ok);
     camPos.x = damp(camPos.x, _v.x, 12, dt); camPos.y = damp(camPos.y, _v.y, 12, dt); camPos.z = damp(camPos.z, _v.z, 12, dt);
     camPos.x = clamp(camPos.x, b.min.x + 0.05, b.max.x - 0.05); camPos.z = clamp(camPos.z, b.min.z + 0.05, b.max.z - 0.05);
     camera.position.copy(camPos);
     if (d.state === 'held') _look.copy(dog.pos).setY(dog.pos.y + 0.4); else _look.set(d.pos.x - cx * 0.6, d.pos.y + 0.2, d.pos.z - cz * 0.6);
-    camera.lookAt(_look); if (d.shake > 0) camera.quaternion.multiply(_q.setFromEuler(_e.set(rand(-1, 1) * d.shake * 0.02, 0, rand(-1, 1) * d.shake * 0.035))); return;
+    camera.lookAt(_look); const rumble = Math.max(d.shake, sk > 0.72 && d.state === 'fly' ? (sk - 0.72) * 0.5 : 0); if (rumble > 0) camera.quaternion.multiply(_q.setFromEuler(_e.set(rand(-1, 1) * rumble * 0.02, 0, rand(-1, 1) * rumble * 0.035))); return;
   }
   const assisted = !plane && settings.mode !== 'manual', lp = assisted ? aim.pitch : 0;
   if (view === 'fpv' && d.state !== 'held') {
@@ -4945,14 +5076,14 @@ function frame(now) {
     while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
     if (n === 14) acc = 0;
     const loud = viewOf() === 'fpv' ? 1 : clamp(1.6 / (0.6 + camPos.distanceTo(drone.pos)), 0.25, 1), fly = drone.state === 'fly';
-    if (isCar()) setMotorSound(fly ? 0.1 + 0.2 * drone.vel.length() + 0.1 * Math.abs(input.throttle) + (drone.turbo ? 0.25 : drone.miniT > 0 ? 0.12 : 0) : 0, fly ? loud * 0.55 : 0, true);
+    if (isCar()) setMotorSound(fly ? 0.1 + 0.2 * drone.vel.length() / (CAR.VMAX * carK() / 3.5) + 0.1 * Math.abs(input.throttle) + (drone.turbo ? 0.25 : drone.miniT > 0 ? 0.12 : 0) : 0, fly ? loud * 0.55 : 0, true);
     else if (isPlane()) setMotorSound(fly ? 0.12 + 0.6 * drone.throttle + 0.04 * drone.vel.length() : 0, fly ? loud * 0.8 : 0, true);
     else setMotorSound(fly ? clamp(drone.thrust / (G * 2.2), 0, 1) : 0, fly ? loud : 0);
   }
   if (game.state === 'replay') {
     updateReplay(dt);
     const fly = drone.state === 'fly' && !rp.paused, dist = camera.position.distanceTo(drone.pos), loud = rp.onboard ? 1 : clamp(1.3 / (0.4 + dist / rigScale()), 0.12, 1), rate = 0.55 + 0.45 * rp.slow * rp.speed;
-    if (isCar()) setMotorSound(fly ? 0.08 + 0.3 * drone.vel.length() : 0, fly ? loud * 0.7 : 0, true, rate);
+    if (isCar()) setMotorSound(fly ? 0.08 + 0.3 * drone.vel.length() / (CAR.VMAX * carK() / 3.5) : 0, fly ? loud * 0.7 : 0, true, rate);
     else if (isPlane()) setMotorSound(fly ? 0.12 + 0.6 * drone.throttle + 0.04 * drone.vel.length() : 0, fly ? loud * 0.8 : 0, true, rate);
     else setMotorSound(fly ? clamp(drone.thrust / (G * 2.2), 0, 1) : 0, fly ? loud : 0, false, rate);
   }
