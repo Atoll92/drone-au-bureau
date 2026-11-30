@@ -1201,7 +1201,7 @@ function buildRoom(L) {
   // lights
   lights.sun.intensity = 10; lights.hemi.intensity = 0.4;
   lights.windows.forEach((p, i) => { p.position.set(cx[i], 1.75, -hz - 0.35); p.intensity = 9; });
-  lights.bounce[0].position.set(-2.6, 0.35, 1.2); lights.bounce[1].position.set(1.6, 0.35, 1.6); lights.bounce.forEach((p) => { p.intensity = 1.3; });
+  lights.bounce[0].position.set(-2.6, 0.35, 1.2); lights.bounce[1].position.set(1.6, 0.35, 1.6); lights.bounce.forEach((p) => { p.intensity = 1.3; }); lightsOn();
   buildAtmosphere(wins, -hz, hz);
   world.courses = { air: L.gates, ground: L.gatesCar }; setGates(isCar() ? L.gatesCar : L.gates); buildNav(); captureRoomEnv();
 }
@@ -1218,6 +1218,13 @@ function captureRoomEnv() {
   hide.forEach((o, i) => { o.visible = was[i]; });
 }
 
+/* A light that is out is taken off the scene's count: every lit surface pays for every point light there is, even a dark one.
+   The room's six (windows, bounce) only shine in the room; the gate's glow only on a course; the three muzzle flashes only with combat on.
+   Over the city in free roam that leaves one point light (the craft's own) instead of eleven. Called when any of those change. */
+function lightsOn() {
+  for (const p of [...lights.windows, ...lights.bounce]) p.visible = p.intensity > 0;
+  lights.gate.visible = !freeRoam(); for (const b of blasts) b.l.visible = !!settings.combat;
+}
 /* ------------------------------------------------------------------ gates: LED hoops hung from the ceiling or set on a stand */
 const GATE_LED = { next: [0xff6410, 7], later: [0xdfe9ff, 1.3], done: [0x44ff96, 1.2] };
 function setGates(list) {
@@ -3168,7 +3175,7 @@ async function enterCity(which = 'marseille') {
   world.groundAt = cityGround; world.surfAt = citySurf;
   city.group.visible = true; air.group.visible = false; dog.root.visible = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; camera.far = 12000; camera.updateProjectionMatrix();
-  lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; });
+  lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; }); lightsOn();
   setShadowBox({ left: -15, right: 15, top: 15, bottom: -15, near: 20, far: 130, bias: -0.0005, normalBias: 0.035 });
   const sp = D.head.spawn; world.spawn.pos.set(sp[0], C.groundAt(sp[0], sp[1]), sp[1]); world.bed.copy(world.spawn.pos);
   const gate = (g, r, lift) => ({ pos: [g[0], lift === undefined ? g[1] : C.groundAt(g[0], g[2]) + lift, g[2]], yaw: g[3], r });
@@ -5810,7 +5817,7 @@ function rebuildScan() {
   // a scan is already a photograph: no tone mapping, neutral light for the drone and the dog only
   renderer.toneMapping = THREE.NoToneMapping; air.group.visible = false; camera.far = 900; camera.updateProjectionMatrix();
   scene.environment = studioEnv; scene.environmentIntensity = 0.55; lights.hemi.intensity = 1.1; lights.sun.intensity = 2.6; scene.background.set(0x0b0e12);
-  lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; });
+  lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; }); lightsOn();
   aimSun(48, 25); syncFx();
   let rx = orientRow(scan.orient, 0), rz = orientRow(scan.orient, 2); const ry = orientRow(scan.orient, 1), { ext, alp } = scan;
   const X = new Float32Array(n), Y = new Float32Array(n), Z = new Float32Array(n);
@@ -6177,7 +6184,7 @@ function setPlaneMode(m, quiet) {
 function setPlay(p, quiet) {
   settings.play = p === 'course' ? 'course' : 'libre'; store.set('drone-bureau-jeu', settings.play);
   $('play-libre').setAttribute('aria-pressed', String(freeRoam())); $('play-course').setAttribute('aria-pressed', String(!freeRoam()));
-  world.gateGroup.visible = !freeRoam() && !livOn(); renderKeys();
+  world.gateGroup.visible = !freeRoam() && !livOn(); lightsOn(); renderKeys();
   if (!quiet && game.state !== 'play') { recClear(); resetRun(); openMenu('menu'); departSync(); }
 }
 function setDelivery(on) {
@@ -6187,7 +6194,7 @@ function setDelivery(on) {
 }
 function setCombat(on) {
   settings.combat = on; store.set('drone-bureau-combat', on ? 'oui' : 'non');
-  $('btn-combat').setAttribute('aria-pressed', String(on)); $('btn-combat').textContent = on ? 'Combat : canon et drones cibles' : 'Combat : désactivé';
+  lightsOn(); $('btn-combat').setAttribute('aria-pressed', String(on)); $('btn-combat').textContent = on ? 'Combat : canon et drones cibles' : 'Combat : désactivé';
   if (game.state !== 'play') resetTargets(); renderKeys();
 }
 function setDogAsleep(on) {
