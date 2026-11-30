@@ -2407,9 +2407,9 @@ const city = { data: null, built: false, key: '', off: new V3(), group: new THRE
 city.group.visible = false; scene.add(city.group);
 const CITY_PALETTE = [0xe9dcc3, 0xdfc79d, 0xe5cbb8, 0xdcd6c8, 0xecdcab, 0xe7e3da, 0xdbb093, 0xd9c9b0, 0xe8d3bd, 0xcfd3d0];
 
-async function loadCityData(which = 'marseille') {
+async function loadCityData(which = 'marseille', activate = true) {
   city.packs = city.packs || {};
-  if (city.packs[which]) return (city.data = city.packs[which]);
+  if (city.packs[which]) return activate ? (city.data = city.packs[which]) : city.packs[which];
   let gz;
   if (which === 'marseille') {                                             // the home level travels inside the page
     const el = document.getElementById('data-marseille'); if (!el) throw new Error('données absentes');
@@ -2426,21 +2426,21 @@ async function loadCityData(which = 'marseille') {
   const fit = (max) => (big ? { resizeWidth: max, resizeHeight: max, resizeQuality: 'medium' } : {});
   const image = async (bytes, max = 0) => { const t = new THREE.Texture(await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }), max ? fit(max) : {})); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; return free(t); };
   head.id = which;
-  city.data = city.packs[which] = {
+  const DD = city.packs[which] = {
     head, dsm: new Uint16Array(part.dsm.buffer), dtm: new Uint16Array(part.dtm.buffer), ids: new Uint16Array(part.ids.buffer), coords: new Int16Array(part.coords.buffer), flags: part.flags,
     trees: new Float32Array(part.trees.buffer), ctx: new Uint16Array(part.ctx.buffer), ortho: await image(big && part.ortho_m ? part.ortho_m : part.ortho, big ? (LITE_SMALL ? 2048 : 4096) : 0), ctxOrtho: await image(part.ctxortho),
     photo: part.photo ? new Float32Array(part.photo.buffer) : null, photoTex: [], road: null, paint: null, boats: part.boats ? new Float32Array(part.boats.buffer) : null, addr: part.addr ? new Int16Array(part.addr.buffer) : null,
   };
   if (part.roadmask) {                                                     // carriageways (R), road paint and kerbs (G), paved public space (B), from OpenStreetMap
     const t = new THREE.Texture(await createImageBitmap(new Blob([big && part.road_m ? part.road_m : part.roadmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...fit(2048) }));
-    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; city.data.road = free(t);
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; DD.road = free(t);
   }
   if (part.paintmask) {                                                    // large levels: the paint alone, twice as fine, one byte a texel
     const t = new THREE.Texture(await createImageBitmap(new Blob([big && part.paint_m ? part.paint_m : part.paintmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...fit(2048) }));
-    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; city.data.paint = free(t);
+    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; DD.paint = free(t);
   }
-  await loadFacadePhotos(city.data);
-  return city.data;
+  await loadFacadePhotos(DD); if (activate) city.data = DD;
+  return DD;
 }
 
 /* The aerial photo is 20 cm a pixel: fine from the roofs, mud from a drone at street level. Where OpenStreetMap says carriageway, paving or
@@ -3027,7 +3027,7 @@ function buildCity(D, opt = {}) {
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c, x0 = pos[a * 3], z0b = pos[a * 3 + 2]; if (Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0b), Math.abs(z0b + cc)) <= hg) continue; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
     const far = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: D.ctxOrtho, roughness: 1, metalness: 0 })); far.position.y = -0.12; G.add(far);
-    const sea = new THREE.Mesh(new THREE.CircleGeometry(3900, 48), new THREE.MeshStandardMaterial({ color: 0x56708a, roughness: 0.6 })); sea.rotation.x = -Math.PI / 2; sea.position.y = (-0.5 - Hd.alt0) / S; G.add(sea); }
+    const sea = new THREE.Mesh(new THREE.CircleGeometry(3900, 48), new THREE.MeshStandardMaterial({ color: 0x56708a, roughness: 0.6 })); sea.rotation.x = -Math.PI / 2; sea.position.y = (-0.5 - Hd.alt0) / S; G.add(sea); city.far = { mesh: far, m, cc, hg }; city.sea = sea; }
 
   // ---- sky
   { const a = Hd.sun.az * DEG, e = Hd.sun.el * DEG; city.toSun.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
@@ -3103,7 +3103,7 @@ function captureCityEnv(at) {
   scene.environment = env.texture; scene.environmentIntensity = 0.55; hide.forEach((o, i) => { o.visible = was[i]; });
 }
 async function enterCity(which = 'marseille') {
-  const D = await loadCityData(which);
+  districtsLeave(); const D = await loadCityData(which);
   if (world.isScan) leaveScan();
   clearWorld(); recClear(); world.group.visible = false; world.isScan = false; world.city = true; world.name = D.head.name;
   if (city.key !== D.head.id + ':S' + D.head.S) buildCity(D);
@@ -3132,9 +3132,11 @@ async function enterCity(which = 'marseille') {
   const list = isCar() ? world.courses.ground : world.courses.air; setGates(list);
   world.spawn.yaw = Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1]));
   amb.envAt = null; amb.id = rollAmbiance(); amb.played = false; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
+  districtsEnter(which);
 }
 function leaveCity() {
   if (!world.city) return;
+  districtsLeave();
   if (world.monde) mondeSkinClear();
   world.city = false; world.monde = false; world.groundAt = null; world.surfAt = null; city.group.visible = false; dog.root.visible = true; air.group.visible = true;
   scene.fog = null; camera.far = 120; camera.updateProjectionMatrix(); ambianceOff();
@@ -3690,7 +3692,7 @@ function packGround(D, S, x, z) {                                        // the 
 }
 
 async function enterMonde() {
-  const D = await loadCityData('marseille');
+  districtsLeave(); const D = await loadCityData('marseille');
   scanStatus('Téléchargement du Carton…');
   const r = await fetch('levels/' + MONDE.file); if (!r.ok) throw new Error(`levels/${MONDE.file} : ${r.status}`);
   scanStatus('Découpe du bureau…');
@@ -4543,6 +4545,7 @@ function applyAmbiance(recapture = true) {
     amb.dust.material.uniforms.uAmount.value = P.dust || 0; amb.dust.material.uniforms.uVel.value.set(w.x * 7, 0.15, w.z * 7).multiplyScalar(1 / k); amb.dust.material.uniforms.uBox.value.set(16, 5, 16).multiplyScalar(1 / k); amb.dust.material.uniforms.uSize.value = 26 / k; }
   if (amb.gulls) { amb.gulls.visible = !P.stars && !P.storm; amb.gulls.material.uniforms.uLight.value.copy(new THREE.Color(P.sunCol)).lerp(new THREE.Color(0xffffff), 0.6).multiplyScalar(P.storm ? 0.6 : 1); }
   for (const n of amb.night) n.mat[n.key] = lerp(n.day, n.night, P.night);
+  districtAmb(P);
   for (const m of city.photoMesh || []) if (m) m.material.emissiveIntensity = P.glow;
   if (fx.lens) { const u = fx.lens.uniforms; u.uHi.value.fromArray(P.grade.hi); u.uLo.value.fromArray(P.grade.lo); u.uSat.value = P.grade.sat; u.uCon.value = P.grade.con; }
   syncFx(); ambLabel();
@@ -5178,6 +5181,86 @@ function buildTour(M, g, K) {                                                // 
   box(g, L, H, W, 0, 0, 0, faces(wl, ws, sm, ws)); box(g, L + 1.1, 1.2, W + 1.1, 0, H - 2.1, 0, sm); box(g, L - 0.8, 0.3, W - 0.8, 0, H - 0.9, 0, std(0xb9ad98, 0.95));
   for (const [len, fx, fz, alongX] of [[L, 0, W / 2 + 0.25, true], [L, 0, -W / 2 - 0.25, true], [W, L / 2 + 0.25, 0, false], [W, -L / 2 - 0.25, 0, false]]) { const n = Math.max(3, Math.round(len / 2.4));
     for (let i = 0; i < n; i++) { const t = -len / 2 + (i + 0.5) * len / n; box(g, alongX ? 1.3 : 0.55, 1.1, alongX ? 0.55 : 1.3, alongX ? t : fx, H - 0.9, alongX ? fz : t, sm); } }
+}
+
+/* ------------------------------------------------------------------ districts: one continuous map made of several packs
+   A large level is cut into districts, each a pack in its own square frame; their rectangles of real data touch without overlapping.
+   One district is the active city (ground, collisions, streets, traffic: everything the game asks `city` for). When the craft comes near
+   a border, the neighbour is fetched, then built in one go and kept as a picture only (its group in the scene, moved by its offset);
+   crossing the border swaps the two roles at once: nothing is built at that moment, nothing moves. The world's axes are those of the
+   first district; the others are placed with `city.off`, as the scanned office places Marseille under its window. */
+// off: where the district's own origin stands in the axes of the first one (game units); box: its rectangle there, known before its pack is fetched.
+// To come: { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' } (frame centre 1000 m east, 2526 m south, half 876 m).
+const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }] };
+const dist = { list: null, cur: 0, t: 0, near: 600 };                        // near: metres from a border at which the neighbour is fetched and built
+const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea'];
+function cityState() { const s = { toSun: city.toSun.clone(), off: city.off.clone(), night: amb.night.slice(), gulls: amb.gulls, skyMat: amb.sky, street: streetView.ix }; for (const k of CITY_KEYS) s[k] = city[k]; return s; }
+function citySet(s) { for (const k of CITY_KEYS) city[k] = s[k]; city.toSun.copy(s.toSun); city.off.copy(s.off); amb.night.length = 0; amb.night.push(...s.night); amb.gulls = s.gulls; amb.sky = s.skyMat; streetView.ix = s.street; streetView.cur = -1; }
+function districtGhost(s, on) { for (const o of [s.sky, s.far && s.far.mesh, s.sea]) if (o) o.visible = !on; }          // a neighbour shows neither its own sky, nor its sea, nor its far relief
+function districtRects(d, i) {
+  const D = i === dist.cur ? city.data : d.state ? d.state.data : d.data, o = d.off; if (!D) return d.box ? [d.box] : [];
+  const H = D.head, g = H.half / H.S; return [H.box || [-g, -g, g, g], ...(H.boxes || (H.box2 ? [H.box2] : []))].filter(Boolean).map((b) => [b[0] + o[0], b[1] + o[1], b[2] + o[0], b[3] + o[1]]);
+}
+/* the play area: the rectangles of every district that is built; walls close whatever lies between them inside their bounding box */
+function districtWalls() {
+  const L = dist.list, R = []; L.forEach((d, i) => { if (i === dist.cur || d.state) R.push(...districtRects(d, i)); });
+  const m = 1.5, top = world.bounds.max.y, uniq = (a) => [...new Set(a)].sort((p, q) => p - q), xs = uniq(R.flatMap((r) => [r[0], r[2]])), zs = uniq(R.flatMap((r) => [r[1], r[3]]));
+  const X0 = xs[0], X1 = xs[xs.length - 1], Z0 = zs[0], Z1 = zs[zs.length - 1], free = (x, z) => R.some((r) => x > r[0] && x < r[2] && z > r[1] && z < r[3]);
+  world.colliders.length = 0; world.bounds.min.x = X0 + m; world.bounds.max.x = X1 - m; world.bounds.min.z = Z0 + m; world.bounds.max.z = Z1 - m;
+  addCollider(X0 - 4, -50, Z0 - 4, X1 + 4, top + 50, Z0 + m, true); addCollider(X0 - 4, -50, Z1 - m, X1 + 4, top + 50, Z1 + 4, true);
+  addCollider(X0 - 4, -50, Z0, X0 + m, top + 50, Z1, true); addCollider(X1 - m, -50, Z0, X1 + 4, top + 50, Z1, true); addCollider(X0 - 4, top, Z0 - 4, X1 + 4, top + 4, Z1 + 4, true);
+  for (let i = 0; i + 1 < xs.length; i++) for (let k = 0; k + 1 < zs.length; k++) if (!free((xs[i] + xs[i + 1]) / 2, (zs[k] + zs[k + 1]) / 2)) addCollider(xs[i] - m, -50, zs[k] - m, xs[i + 1] + m, top + 50, zs[k + 1] + m, true);
+}
+/* the far relief of the active district is left out over its own square and over the square of every neighbour on show */
+function districtFar() {
+  const F = city.far; if (!F) return; const { mesh, m, cc, hg } = F, pos = mesh.geometry.attributes.position.array, idx = [], o = city.off;
+  const holes = dist.list ? dist.list.filter((d, i) => i !== dist.cur && d.state).map((d) => { const h = d.state.data.head, g = h.half / h.S; return [d.off[0] - o.x - g, d.off[1] - o.z - g, d.off[0] - o.x + g, d.off[1] - o.z + g]; }) : [];
+  for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) {
+    const a = r * m + c, x0 = pos[a * 3], z0 = pos[a * 3 + 2], xm = x0 + cc / 2, zm = z0 + cc / 2;
+    if (Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0), Math.abs(z0 + cc)) <= hg || holes.some((h) => xm > h[0] && xm < h[2] && zm > h[1] && zm < h[3])) continue;
+    idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
+  }
+  mesh.geometry.setIndex(idx);
+}
+function districtAmb(P) { if (dist.list) for (const d of dist.list) if (d.state) for (const n of d.state.night) n.mat[n.key] = lerp(n.day, n.night, P.night); }
+function districtsEnter(which) {
+  dist.list = DISTRICTS[which] ? DISTRICTS[which].map((d) => ({ ...d, data: null, state: null, loading: false, failed: false, told: false })) : null; dist.cur = 0; dist.t = 0;
+  if (dist.list && dist.list.length < 2) dist.list = null;                  // a level of one district is a plain level
+  if (dist.list) { dist.list[0].data = city.data; districtWalls(); }
+}
+function districtsLeave() {
+  const L = dist.list; if (!L) return;
+  if (dist.cur !== 0 && L[0].state) districtSwap(0, true);                 // the level is left from its first district, the one a later visit starts in
+  for (const d of L) if (d.state) { const g = d.state.group, shared = new Set([...Object.values(city.mat || {}), d.state.skyMat]);
+    g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((mt) => { if (!shared.has(mt)) mt.dispose(); }); }); scene.remove(g); d.state = null; }
+  dist.list = null;
+}
+/* the neighbour is built as if it were the city, then set aside: the city of the moment is put back as it was */
+function districtBuild(i) {
+  const d = dist.list[i], keep = cityState(), t0 = performance.now();
+  city.group = new THREE.Group(); city.built = false; for (const k of ['col', 'kiosque', 'mirror', 'cars', 'carGrid', 'photoMesh', 'far', 'sea', 'sky']) city[k] = null; city.data = d.data; city.off.set(d.off[0], 0, d.off[1]);
+  try { buildCity(d.data); } catch (e) { console.error(e); d.failed = true; citySet(keep); return; }
+  city.group.position.copy(city.off); scene.add(city.group); applyAmbiance(false);
+  d.state = cityState(); districtGhost(d.state, true); citySet(keep); applyAmbiance(false); districtWalls(); districtFar();
+  dist.built = { id: d.id, ms: Math.round(performance.now() - t0) };
+}
+function districtSwap(j, quiet) {
+  const L = dist.list, A = L[dist.cur], B = L[j]; A.state = cityState(); A.data = A.state.data; districtGhost(A.state, true);
+  citySet(B.state); districtGhost(B.state, false); B.data = B.state.data; B.state = null; dist.cur = j; applyAmbiance(false); districtFar();
+  if (!quiet) toast(B.name);
+}
+function districtUpdate(dt) {
+  const L = dist.list; if (!L || !world.city || world.monde || !city.col) return;
+  const p = drone.pos, S = city.col.S, inside = (i, pad) => (i === dist.cur || L[i].state) && districtRects(L[i], i).some((r) => p.x > r[0] + pad && p.x < r[2] - pad && p.z > r[1] + pad && p.z < r[3] - pad);
+  if (!inside(dist.cur, -0.25)) { const j = L.findIndex((d, i) => i !== dist.cur && inside(i, 0)); if (j >= 0) districtSwap(j); }
+  if ((dist.t -= dt) > 0) return; dist.t = 0.3;
+  L.forEach((d, i) => {
+    if (i === dist.cur || d.state || d.failed) return;
+    const gap = Math.min(...districtRects(d, i).map((r) => Math.hypot(Math.max(r[0] - p.x, 0, p.x - r[2]), Math.max(r[1] - p.z, 0, p.z - r[3])))) * S; if (gap > dist.near) return;
+    if (!d.data) { if (!d.loading) { d.loading = true; loadCityData(d.id, false).then((D) => { d.data = D; d.loading = false; }).catch((e) => { console.error(e); d.failed = true; d.loading = false; }); } return; }
+    if (!d.told) { d.told = true; toast('Quartier ' + d.name + '…'); dist.t = 0.05; return; }                  // the word first, the frame after it pays for the build
+    districtBuild(i);
+  });
 }
 
 /* ------------------------------------------------------------------ scanned levels (experimental)
@@ -5831,7 +5914,7 @@ function tick(h) {
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
-  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt);
+  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt); districtUpdate(dt);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1) * (liv.slowT > 0 ? 0.3 : 1); let n = 0;
     while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
