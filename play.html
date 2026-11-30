@@ -448,7 +448,9 @@ label.btn{position:relative;cursor:pointer}
   <button type="button" class="toggle" id="btn-dog" aria-pressed="false">Chien : il se réveille et vous chasse</button>
   <button type="button" class="toggle" id="btn-combat" aria-pressed="false">Combat : désactivé</button>
   <button type="button" class="toggle" id="btn-liv" aria-pressed="false" hidden title="Expérimental : un service de cinq minutes, des commandes à prendre devant de vrais restaurants et à livrer à de vraies adresses, en drone ou en trottinette">Livraison (expérimental) : désactivée</button>
-  <button type="button" class="toggle" id="btn-amb" aria-pressed="true" hidden title="Heure et météo tirées au hasard à chaque vol ; L en jeu pour en changer. Désactivée : rendu plus léger">Ambiance : aléatoire</button>
+  <label class="level" for="amb-select" id="amb-row" hidden title="L'heure et la météo du vol. Aléatoire : un autre ciel à chaque vol (L en jeu pour en changer). Désactivée : ni brume ni météo, le rendu le plus léger"><span>Ambiance</span>
+    <select id="amb-select" aria-label="Ambiance"></select>
+  </label>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
   <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
 
@@ -4415,8 +4417,9 @@ const AMBIANCES = {
 };
 const AMB_ORDER = ['doree', 'jour', 'mistral', 'aube', 'orage', 'nuit'], AMB_ODDS = { doree: 3, jour: 2, mistral: 2, aube: 1.5, orage: 1.5, nuit: 1.5 };
 const amb = { id: 'doree', uni: { uTime: { value: 0 }, uWet: { value: 0 }, uNight: { value: 0 }, uWind: { value: 0.3 }, uWindDir: { value: new THREE.Vector2(0.55, 0.83) }, uFlash: { value: 0 } },
-  sky: null, pass: null, rain: null, dust: null, gulls: null, flash: 0, nextFlash: 8, thunder: 0, audio: null, gullT: 4, on: false, night: [] };
-settings.weather = store.get('drone-bureau-meteo') !== 'non'; if (!settings.weather) amb.id = 'base';
+  sky: null, pass: null, rain: null, dust: null, gulls: null, flock: null, flash: 0, nextFlash: 8, thunder: 0, audio: null, gullT: 4, on: false, night: [] };
+settings.ambChoice = (() => { const v = store.get('drone-bureau-ambiance'); return v === 'off' || AMB_ORDER.includes(v) ? v : v === 'alea' ? 'alea' : store.get('drone-bureau-meteo') === 'non' ? 'off' : 'alea'; })();      // 'alea': another sky at each flight; an ambiance by name; 'off': no weather at all, the lighter rendering
+settings.weather = settings.ambChoice !== 'off'; if (!settings.weather) amb.id = 'base';
 
 /* ---- sky: gradient, sun and its glow, clouds that drift, stars and a moon */
 function ambSkyMaterial() {
@@ -4505,24 +4508,52 @@ function ambWeather() {
   for (const o of [amb.rain, amb.dust]) { o.frustumCulled = false; o.renderOrder = 6; o.userData.noAO = true; o.visible = false; scene.add(o); }
 }
 
-/* ---- gulls wheeling over the harbour and the hill: two flapping triangles each, flown in the vertex shader */
+/* ---- gulls: a body and two wings of two panels each, flown and flapped in the vertex shader (one draw call for a whole flight of them).
+   Two kinds: those that wheel over a place (the harbour, the hill of the Bonne Mère), and a loose flight that is always somewhere round the
+   craft, wherever it goes: their circles are anchored to the ground and wrap round the eye, between 20 and 75 m above the ground below it. */
+function gullMesh(cen, par, S, wrap) {
+  const n = par.length / 3, geo = new THREE.InstancedBufferGeometry(), k = 1.5 / S * 0.5;
+  // x: along the span (1 = wing tip), z: nose to tail. Inner panel, outer panel swept back, on each side; the body is a sliver between them
+  const W = [[0, -0.2], [0.5, -0.06], [0, 0.16], [0.5, -0.06], [0.5, 0.1], [0, 0.16], [0.5, -0.06], [1, 0.08], [0.5, 0.1]], tri = [];
+  for (const sd of [1, -1]) for (const [x, z] of W) tri.push(x * sd * k, 0, z * k);
+  tri.push(0, 0, -0.34 * k, 0.05 * k, 0, 0.1 * k, -0.05 * k, 0, 0.1 * k, 0.05 * k, 0, 0.1 * k, 0, 0, 0.36 * k, -0.05 * k, 0, 0.1 * k);
+  tri.push(0, 0.01 * k, -0.36 * k, 0, 0.075 * k, -0.1 * k, 0, -0.085 * k, -0.05 * k, 0, 0.075 * k, -0.1 * k, 0, 0, 0.38 * k, 0, -0.085 * k, -0.05 * k);      // and its profile, upright: seen from the side a flat bird would be a line
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tri), 3));
+  geo.setAttribute('aCen', new THREE.InstancedBufferAttribute(cen, 4)); geo.setAttribute('aPar', new THREE.InstancedBufferAttribute(par, 3)); geo.instanceCount = n; geo.boundingSphere = new THREE.Sphere(new V3(), 1e6);
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, uniforms: { uTime: amb.uni.uTime, uLight: { value: new THREE.Color(1, 1, 1) }, uEye: { value: new V3() }, uWrap: { value: wrap || 0 }, uK: { value: k } },
+    vertexShader: `attribute vec4 aCen; attribute vec3 aPar; uniform float uTime, uWrap, uK; uniform vec3 uEye; varying float vTip, vUnder;
+      void main(){ float a = aPar.x + uTime * aPar.y / max(aCen.w, 0.5) * 2.2, ca = cos(a), sa = sin(a), dirS = sign(aPar.y);
+        vec3 o = aCen.xyz; if (uWrap > 0.0) { o.xz = uEye.xz + mod(aCen.xz - uEye.xz + uWrap, 2.0 * uWrap) - uWrap; o.y += uEye.y; }
+        vec3 c = o + vec3(ca, 0.0, sa) * aCen.w; c.y += sin(uTime * 0.31 * aPar.z + aPar.x) * aCen.w * 0.12;
+        float nearK = smoothstep(0.5, 1.5, distance(c, cameraPosition));                                   // none in the lens: a gull about to cross the eye folds away
+        vec3 fwd = vec3(-sa, 0.0, ca) * dirS * nearK, side = vec3(ca, 0.0, sa) * nearK; float span = abs(position.x) / uK, glide = step(-0.2, sin(uTime * 0.23 * aPar.z + aPar.x * 3.0));
+        float flap = sin(uTime * 6.0 * aPar.z + aPar.x * 5.0) * mix(0.55, 0.07, glide), bank = 0.42 * sign(position.x) * span;      // they bank into their circle: the outer wing is the high one
+        float lift = (span * flap + (span < 0.6 ? span * 0.56 : 0.28 - (span - 0.5) * 0.34 + (span - 0.5) * flap * 0.9) + bank) * uK;        // the wing rises to the wrist, then droops: an M seen from the front
+        vec3 p = c + side * position.x * aPar.z + fwd * (-position.z) * aPar.z + vec3(0.0, (lift + position.y) * aPar.z * nearK, 0.0); vTip = span; vUnder = step(cameraPosition.y, c.y);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+    fragmentShader: `uniform vec3 uLight; varying float vTip, vUnder;
+      void main(){ vec3 back = mix(vec3(0.97), vec3(0.60, 0.64, 0.70), smoothstep(0.07, 0.22, vTip)), under = mix(vec3(0.52, 0.53, 0.56), vec3(0.36, 0.38, 0.42), smoothstep(0.1, 0.7, vTip));      // seen from above: white body, grey mantle; from below, against the sky: a grey shape
+        gl_FragColor = vec4(mix(mix(back, under, vUnder), vec3(0.1, 0.1, 0.12), smoothstep(0.84, 0.97, vTip)) * uLight, 1.0); }` }));                                              // black wing tips either way
+  m.frustumCulled = false; m.userData.noAO = true; return m;
+}
 function buildGulls(G, centres, S) {
   const n = centres.reduce((s, c) => s + c[4], 0); if (!n) return;
-  const geo = new THREE.InstancedBufferGeometry(), k = 1.5 / S;
-  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, -0.18, 1, 0, 0.02, 0, 0, 0.2, 0, 0, -0.18, 0, 0, 0.2, -1, 0, 0.02].map((v) => v * k * 0.5)), 3));
   const cen = new Float32Array(n * 4), par = new Float32Array(n * 3); let i = 0;
   for (const [x, y, z, r, cnt] of centres) for (let j = 0; j < cnt; j++, i++) { cen.set([x + rand(-r, r) * 0.5, y + rand(-0.3, 1) * r * 0.4, z + rand(-r, r) * 0.5, r * rand(0.25, 1)], i * 4); par.set([rand(0, 6.28), rand(0.25, 0.6) * (Math.random() < 0.5 ? 1 : -1), rand(0.7, 1.3)], i * 3); }
-  geo.setAttribute('aCen', new THREE.InstancedBufferAttribute(cen, 4)); geo.setAttribute('aPar', new THREE.InstancedBufferAttribute(par, 3)); geo.instanceCount = n; geo.boundingSphere = new THREE.Sphere(new V3(), 1e6);
-  amb.gulls = new THREE.Mesh(geo, new THREE.ShaderMaterial({ side: THREE.DoubleSide, fog: false, uniforms: { uTime: amb.uni.uTime, uLight: { value: new THREE.Color(1, 1, 1) } },
-    vertexShader: `attribute vec4 aCen; attribute vec3 aPar; uniform float uTime; varying float vTip;
-      void main(){ float a = aPar.x + uTime * aPar.y / max(aCen.w, 0.5) * 2.2, ca = cos(a), sa = sin(a), dirS = sign(aPar.y);
-        vec3 c = aCen.xyz + vec3(ca, 0.0, sa) * aCen.w; c.y += sin(uTime * 0.31 * aPar.z + aPar.x) * aCen.w * 0.12;
-        vec3 fwd = vec3(-sa, 0.0, ca) * dirS, side = vec3(ca, 0.0, sa); float span = abs(position.x), glide = step(0.0, sin(uTime * 0.23 * aPar.z + aPar.x * 3.0));
-        float flap = sin(uTime * 7.0 * aPar.z + aPar.x * 5.0) * mix(0.75, 0.12, glide);
-        vec3 p = c + side * position.x * aPar.z + fwd * (-position.z) * aPar.z + vec3(0.0, span * flap + span * span * 0.9, 0.0); vTip = span;
-        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
-    fragmentShader: 'uniform vec3 uLight; varying float vTip; void main(){ gl_FragColor = vec4(mix(vec3(0.96), vec3(0.42, 0.45, 0.5), smoothstep(0.012, 0.03, vTip) * 0.0 + smoothstep(0.6, 1.0, vTip * 8.0) * 0.6) * uLight, 1.0); }' }));
-  amb.gulls.frustumCulled = false; amb.gulls.userData.noAO = true; G.add(amb.gulls);
+  amb.gulls = gullMesh(cen, par, S); G.add(amb.gulls);
+}
+const _gullC = new THREE.Color();
+const FLOCK = { n: 90, wrap: 100, low: 12, high: 70 };            // metres: the square they wrap in round the eye (half side), their heights above the ground under it
+function updateFlock(dt, P) {
+  const on = !!world.city && !world.monde && !!city.col && !P.stars && !P.storm; if (!on) { if (amb.flock) amb.flock.visible = false; return; }
+  const S = city.col.S;
+  if (!amb.flock || amb.flock.userData.S !== S) { if (amb.flock) { amb.flock.geometry.dispose(); amb.flock.material.dispose(); scene.remove(amb.flock); }
+    const n = FLOCK.n, cen = new Float32Array(n * 4), par = new Float32Array(n * 3), w = FLOCK.wrap / S;
+    for (let i = 0; i < n; i++) { cen.set([rand(-w, w), rand(FLOCK.low, FLOCK.high) / S, rand(-w, w), rand(9, 30) / S], i * 4); par.set([rand(0, 6.28), rand(0.3, 0.6) * (Math.random() < 0.5 ? 1 : -1), rand(1.2, 1.6)], i * 3); }      // a little larger than life: at the scale of the city a real gull is a speck
+    amb.flock = gullMesh(cen, par, S, w); amb.flock.userData.S = S; amb.flock.userData.base = null; scene.add(amb.flock); }
+  const F = amb.flock, e = F.material.uniforms.uEye.value, g = world.groundAt ? world.groundAt(camera.position.x, camera.position.z) : 0; F.visible = true;
+  F.userData.base = F.userData.base === null ? g : damp(F.userData.base, g, 0.6, dt); e.set(camera.position.x, F.userData.base, camera.position.z);      // their floor follows the relief under the eye, slowly
+  F.material.uniforms.uLight.value.setRGB(1, 1, 1).lerp(_gullC.set(P.sunCol), 0.4).multiplyScalar(lerp(1, 0.55, P.night || 0));
 }
 
 /* ---- materials that answer to the hour: windows lit at night, trees moved by the wind, wet and rippling ground */
@@ -4597,7 +4628,9 @@ function ambianceOff() {
   if (amb.audio && audio.ctx) for (const g of Object.values(amb.audio)) g.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.2);
   syncFx();
 }
-function ambLabel() { const b = $('btn-amb'); if (b) { b.textContent = settings.weather ? `Ambiance : aléatoire (${AMBIANCES[amb.id].name})` : 'Ambiance : désactivée (plus fluide)'; b.setAttribute('aria-pressed', String(!!settings.weather)); } }
+function ambLabel() { const sel = $('amb-select'); if (!sel) return;
+  if (!sel.options.length) { const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); }; opt('alea', 'Aléatoire'); for (const id of AMB_ORDER) opt(id, AMBIANCES[id].name); opt('off', 'Désactivée · rendu plus léger'); }
+  sel.options[0].textContent = settings.ambChoice === 'alea' && world.city ? `Aléatoire · ${AMBIANCES[amb.id].name} cette fois` : 'Aléatoire · change à chaque vol'; sel.value = settings.ambChoice; }
 function setAmbiance(id, announce) {
   if (!AMBIANCES[id]) return; amb.id = id; amb.played = false;
   if (world.city) { applyAmbiance(); if (announce && game.state === 'play') toast(`Ambiance : ${AMBIANCES[id].name}`); } else ambLabel();
@@ -4605,16 +4638,19 @@ function setAmbiance(id, announce) {
 function nextAmbiance(announce) { if (!settings.weather) { if (announce) toast('Ambiances désactivées (menu)'); return; } setAmbiance(AMB_ORDER[(AMB_ORDER.indexOf(amb.id) + 1) % AMB_ORDER.length], announce); }
 /* With the weather option on, the hour and the weather are drawn at random: on entering a level, and again for each new flight. */
 function rollAmbiance() {
-  if (!settings.weather) return 'base';
+  if (!settings.weather) return 'base'; if (AMB_ORDER.includes(settings.ambChoice)) return settings.ambChoice;
   let tot = 0; for (const k of AMB_ORDER) if (k !== amb.id) tot += AMB_ODDS[k]; let r = Math.random() * tot;
   for (const k of AMB_ORDER) if (k !== amb.id && (r -= AMB_ODDS[k]) <= 0) return k; return 'doree';
 }
-function setWeather(on) { settings.weather = on; store.set('drone-bureau-meteo', on ? 'oui' : 'non'); amb.id = on ? rollAmbiance() : 'base'; amb.played = false; setQuality(fx.quality); if (world.city) applyAmbiance(); else ambLabel(); }
+function setAmbChoice(v) {
+  const was = settings.weather; settings.ambChoice = v === 'off' || AMB_ORDER.includes(v) ? v : 'alea'; settings.weather = settings.ambChoice !== 'off'; store.set('drone-bureau-ambiance', settings.ambChoice); store.set('drone-bureau-meteo', settings.weather ? 'oui' : 'non');
+  amb.id = rollAmbiance(); amb.played = false; if (was !== settings.weather) setQuality(fx.quality); if (world.city) applyAmbiance(); else ambLabel();      // with or without weather the frame is not kept the same way (the haze needs its depth)
+}
 
 /* ---- every frame: time, the pass's camera, weather that follows the eye, lightning, sounds */
 const _as = new V3();
 function updateAmbiance(dt, now) {
-  const U = amb.uni; U.uTime.value = now * 0.001 % 3600; const P = AMBIANCES[amb.id], active = amb.on && world.city;
+  const U = amb.uni; U.uTime.value = now * 0.001 % 3600; const P = AMBIANCES[amb.id], active = amb.on && world.city; updateFlock(dt, P);
   if (amb.pass) {
     amb.pass.enabled = !!active && !!amb.usePass && !!fx.composer && !!fx.composer.readBuffer.depthTexture && !(world.monde && camera.position.y < city.off.y - 0.5);      // inside the scanned office the picture is a photograph: no haze over it
     if (amb.pass.enabled) { const u = amb.pass.uniforms; u.uProjInv.value.copy(camera.projectionMatrixInverse); u.uViewInv.value.copy(camera.matrixWorld); u.uCam.value.copy(camera.position); u.uAspect.value = camera.aspect;
@@ -4634,7 +4670,7 @@ function updateAmbiance(dt, now) {
   const A = audio.ctx ? ambAudio() : null;
   if (A) { const on = active && (game.state === 'play' || game.state === 'replay') && !settings.muted ? 1 : 0, t = audio.ctx.currentTime, s = P.sound || {}, inside = world.monde && drone.pos.y < city.off.y - 1 ? 0.25 : 1;
     A.cicadas.gain.setTargetAtTime(on * (s.cicadas || 0) * 0.035 * inside, t, 0.4); A.wind.gain.setTargetAtTime(on * (s.wind || 0) * 0.5 * inside, t, 0.4); A.rain.gain.setTargetAtTime(on * (s.rain || 0) * 0.16 * inside, t, 0.4); A.crickets.gain.setTargetAtTime(on * (s.crickets || 0) * 0.012 * inside, t, 0.4);
-    if (on && s.gulls && amb.gulls && (amb.gullT -= dt) <= 0) { amb.gullT = rand(5, 13) / s.gulls; const f = rand(1500, 2100), n = 2 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) blip(f * (1 - i * 0.05), 0.28, 'sawtooth', 0.016, -f * 0.42, i * 0.3, 0.9); } }
+    if (on && s.gulls && (amb.gulls || (amb.flock && amb.flock.visible)) && (amb.gullT -= dt) <= 0) { amb.gullT = rand(5, 13) / s.gulls; const f = rand(1500, 2100), n = 2 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) blip(f * (1 - i * 0.05), 0.28, 'sawtooth', 0.016, -f * 0.42, i * 0.3, 0.9); } }
 }
 
 /* ------------------------------------------------------------------ the Friche la Belle de Mai: a party on the roof terrace
@@ -5985,7 +6021,7 @@ function syncLevelUi() {
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  departUi(); $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
+  departUi(); $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('amb-row').hidden = !world.city; ambLabel();
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
@@ -6051,7 +6087,7 @@ function startHint() {
 }
 function startGame() {
   if (depart.busy) return;                                   // the district of the chosen start is still on its way
-  if (world.city && settings.weather && amb.played) setAmbiance(rollAmbiance()); amb.played = true;      // a new flight, another sky
+  if (world.city && settings.weather && amb.played) { const id = rollAmbiance(); if (id !== amb.id || settings.ambChoice === 'alea') setAmbiance(id); } amb.played = true;      // a new flight, another sky
   showCraft(); resetRun(); recStart(); game.state = 'play';
   $('menu').hidden = true; $('osd').hidden = false; $('touch').hidden = !touchAxes.active; labelSticks();
   initAudio(); if (usesMouse()) lockMouse(); canvas.focus?.();
@@ -6397,7 +6433,7 @@ $('btn-combat').addEventListener('click', () => setCombat(!settings.combat)); $(
 $('btn-street').addEventListener('click', () => setStreetNames(!settings.streetNames));
 $('vol').value = String(Math.round(settings.volume * 100)); $('vol-out').textContent = Math.round(settings.volume * 100) + ' %';
 $('vol').addEventListener('input', (e) => setVolume(+e.target.value / 100));
-$('btn-amb').addEventListener('click', () => setWeather(!settings.weather));
+$('amb-select').addEventListener('change', (e) => { e.target.blur(); setAmbChoice(e.target.value); });
 document.querySelector('.osd-btns').addEventListener('click', (e) => e.target.blur?.());   // keep Space for the throttle
 $('mode-assist').addEventListener('click', () => setMode('assist'));
 $('mode-manual').addEventListener('click', () => setMode('manual'));
