@@ -3971,6 +3971,7 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
     const g = new THREE.Group(), H = M.top - M.base; if (!M.ax) M.ax = [1, 0];
     if (M.type === 'lcwing') { buildLongchampWing(M, g, { std, mk, box, cyl, wall, faces, capsule, world, prism, S }); place(g, M); continue; }
     if (M.type === 'velodrome') { buildVelodrome(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
+    if (M.type === 'david') { buildDavid(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
     if (M.type === 'tour') { buildTour(M, g, { std, mk, box, cyl, wall, faces, S }); place(g, M); continue; }
     if (M.type === 'pharo') { buildPharo(M, g, { std, mk, box, cyl, wall, faces, prism, capsule, S }); place(g, M); continue; }
     if (M.type === 'mucem') { buildMucem(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
@@ -5197,7 +5198,8 @@ function buildTour(M, g, K) {                                                // 
 // off: where the district's own origin stands in the axes of the first one (game units); box: its rectangle there, known before its pack is fetched.
 // South district: frame centre 1000 m east and 2526 m south of the first one, half 876 m.
 const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }, { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' },
-  { id: 'global-c1', off: [-531.25, 125], box: [-650, -37.5, -412.5, 287.5], name: 'Catalans · Pharo' }, { id: 'global-c2', off: [-531.25, 450], box: [-650, 287.5, -412.5, 612.5], name: 'Corniche · Vallon des Auffes' }] };
+  { id: 'global-c1', off: [-531.25, 125], box: [-650, -37.5, -412.5, 287.5], name: 'Catalans · Pharo' }, { id: 'global-c2', off: [-531.25, 450], box: [-650, 287.5, -412.5, 612.5], name: 'Corniche · Vallon des Auffes' },
+  { id: 'global-s1', off: [-175, 631.25], box: [-412.5, 412.5, 62.5, 850], name: 'Endoume · Roucas-Blanc · Prophète' }, { id: 'global-s2', off: [-200, 962.5], box: [-412.5, 850, 12.5, 1075], name: 'Plages du Prado · David' }, { id: 'global-s3', off: [225, 962.5], box: [12.5, 850, 437.5, 1075], name: 'Prado 2 · Borély · Cité radieuse' }] };
 const dist = { list: null, cur: 0, t: 0, near: 600, far: 1700 };             // far: beyond it a neighbour that is not the first district is let go (built again on the way back)                        // near: metres from a border at which the neighbour is fetched and built
 const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea'];
 function cityState() { const s = { toSun: city.toSun.clone(), off: city.off.clone(), night: amb.night.slice(), gulls: amb.gulls, skyMat: amb.sky, street: streetView.ix }; for (const k of CITY_KEYS) s[k] = city[k]; return s; }
@@ -5365,6 +5367,31 @@ function updateVelodrome(dt) {
       K.bodies.instanceMatrix.needsUpdate = K.heads.instanceMatrix.needsUpdate = K.sticks.instanceMatrix.needsUpdate = true; } }
   if (A && audio.noiseBuf && !V.snd && on && d < V.R) { const src = A.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true; const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.5; const lp = A.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; const gn = A.createGain(); gn.gain.value = 0; src.connect(bp); bp.connect(lp); lp.connect(gn); gn.connect(audio.master || A.destination); src.start(); V.snd = { src, gn, bp }; }
   if (V.snd) { const k = on ? clamp(1 - d / V.R, 0, 1) : 0, swell = 0.75 + 0.25 * Math.sin(performance.now() * 0.0007) + 0.2 * Math.max(0, Math.sin(performance.now() * 0.00023)) ** 6; V.snd.gn.gain.setTargetAtTime(playing ? 0.22 * k * k * swell : 0, A.currentTime, 0.2); V.snd.bp.frequency.setTargetAtTime(480 + 160 * swell, A.currentTime, 0.4); }
+}
+
+/* ------------------------------------------------------------------ southern districts of Marseille global: the David of the Prado beaches
+   A white marble copy of Michelangelo's David stands on a tall pedestal in the middle of the roundabout where the avenue du Prado
+   meets the sea. Written in real metres, +X is the way he faces; M.ped = height of the pedestal, M.fig = height of the figure. */
+function buildDavid(M, g, K) {
+  const { std, box, capsule } = K, ped = M.ped, h = M.fig, marble = std(0xf2efe8, 0.5), stone = std(0xe4dfd3, 0.85), up = new THREE.Vector3(0, 1, 0);
+  box(g, 5.6, 0.45, 5.6, 0, 0, 0, stone); box(g, 4.2, 0.45, 4.2, 0, 0.45, 0, stone); box(g, 2.9, 0.5, 2.9, 0, 0.9, 0, stone);
+  box(g, 2.3, ped - 2.0, 2.3, 0, 1.4, 0, marble); box(g, 2.8, 0.3, 2.8, 0, ped - 0.6, 0, stone); box(g, 2.0, 0.3, 2.0, 0, ped - 0.3, 0, marble);
+  const F = new THREE.Group(); F.position.y = ped; F.scale.setScalar(h); g.add(F);
+  const limb = (a, b, r, sx = 1, sz = 1) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), L = d.length(), m = new THREE.Mesh(new THREE.CapsuleGeometry(r, L, 4, 10), marble);
+    m.position.copy(A).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(up, d.normalize()); m.scale.set(sx, 1, sz); m.castShadow = true; F.add(m); return m; };
+  const ball = (p, r, sx = 1, sy = 1, sz = 1) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), marble); m.position.set(...p); m.scale.set(sx, sy, sz); m.castShadow = true; F.add(m); return m; };
+  // he stands on the right leg (+Z is his right), the left one eased forward; the head turned to his left
+  ball([0, 0.012, 0], 0.13, 1, 0.1, 1);                                                                                      // the rock he stands on
+  limb([0.0, 0.05, 0.055], [0.005, 0.27, 0.06], 0.036); limb([0.005, 0.27, 0.06], [0.0, 0.5, 0.05], 0.05);                 // right leg: shin, thigh
+  limb([0.05, 0.05, -0.085], [0.03, 0.27, -0.065], 0.035); limb([0.03, 0.27, -0.065], [0.0, 0.5, -0.045], 0.048);           // left leg
+  limb([0.02, 0.022, 0.055], [0.07, 0.022, 0.06], 0.022); limb([0.07, 0.022, -0.09], [0.12, 0.022, -0.1], 0.022);             // feet
+  limb([-0.07, 0.03, 0.09], [-0.06, 0.2, 0.085], 0.03);                                                                      // the stump behind the right leg
+  ball([0, 0.515, 0], 0.085, 0.8, 0.75, 1.15);                                                                               // hips
+  limb([0, 0.55, 0], [0.0, 0.74, -0.005], 0.07, 0.72, 1.25); ball([0.005, 0.76, -0.005], 0.1, 0.72, 0.62, 1.42);             // trunk, chest and shoulders
+  limb([0, 0.8, -0.005], [0.005, 0.85, -0.012], 0.03); ball([0.01, 0.905, -0.02], 0.058, 1.05, 1.15, 0.92); ball([0.0, 0.93, -0.015], 0.062, 1, 0.8, 1);   // neck, head, hair
+  limb([0, 0.775, 0.135], [-0.01, 0.62, 0.15], 0.03); limb([-0.01, 0.62, 0.15], [0.03, 0.47, 0.14], 0.026); ball([0.04, 0.44, 0.135], 0.032);                // right arm, down along the thigh
+  limb([0, 0.775, -0.135], [0.02, 0.64, -0.17], 0.03); limb([0.02, 0.64, -0.17], [0.045, 0.78, -0.11], 0.026); ball([0.05, 0.8, -0.1], 0.03);                // left arm, the hand at the shoulder (the sling)
+  capsule(M, -0.3, 0, 0.3, 0, 0, ped + h, 1.9);
 }
 
 /* ------------------------------------------------------------------ scanned levels (experimental)
@@ -5662,7 +5689,7 @@ async function recentsAdd(file) {
 }
 function syncLevelUi() {
   const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB, MUCEM, Corniche, Prado et Vélodrome'));
+  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB, MUCEM, Corniche, plages, Prado et Vélodrome'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
