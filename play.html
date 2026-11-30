@@ -2955,6 +2955,11 @@ function buildCity(D, opt = {}) {
 
   // ---- trees: where the LiDAR saw canopy, sized and tinted from the data
   const T = D.trees, nt = T.length / 8, spheres = [];
+  // What a tile of trees or street furniture shows depends on how far it is: city.tiers lists each tiled object with the band of distances (metres)
+  // in which it is drawn. A tree 600 m away is a 20-triangle crown, not 250 triangles of leaves, core and limbs; a parked car a kilometre off is not drawn at all.
+  city.tiers = []; const tw2 = 2 * hg / TILES, tileAt = (x, z) => clamp(Math.floor((z + hg) / tw2), 0, TILES - 1) * TILES + clamp(Math.floor((x + hg) / tw2), 0, TILES - 1);
+  const tier = (o, k, min, max) => { city.tiers.push({ o, x: -hg + (k % TILES + 0.5) * tw2, z: -hg + (((k / TILES) | 0) + 0.5) * tw2, r: tw2 * 0.71, min, max }); return o; };
+  const byTile = (items) => { const m = new Map(); items.forEach((it, i) => { const k = tileAt(it[0], it[1]), L = m.get(k); if (L) L.push(i); else m.set(k, [i]); }); return m; };
   { // a crown is a dark core with leafy cards all round it: light comes through, the outline is ragged, and it costs a few dozen quads a tree
     if (!city.tex.leaves) { const c = newCanvas(256, 256), g = c.getContext('2d'); let sd = 5; const rn = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
       for (let i = 0; i < 520; i++) { const a = rn() * 6.283, r = Math.sqrt(rn()) * 112, x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r, l = 4.5 + rn() * 5, v = rn();
@@ -2974,20 +2979,21 @@ function buildCity(D, opt = {}) {
     // one set of instanced meshes per district, so that trees out of sight (and out of the shadow box) cost nothing
     const tileOf = new Uint16Array(nt), slot = new Uint32Array(nt), tcount = new Uint32Array(TILES * TILES), tw = 2 * hg / TILES;
     for (let i = 0; i < nt; i++) { const tx = clamp(Math.floor((T[i * 8] / S + hg) / tw), 0, TILES - 1), tz = clamp(Math.floor((-T[i * 8 + 1] / S + hg) / tw), 0, TILES - 1); tileOf[i] = tz * TILES + tx; slot[i] = tcount[tileOf[i]]++; }
-    const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3) } : null);
+    const farGeo = new THREE.IcosahedronGeometry(0.92, 0), farMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: false });
+    const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3), far: new THREE.InstancedMesh(farGeo, farMat, c) } : null);
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), pp = new V3(), c3 = new THREE.Color(), up = new V3(0, 1, 0), dir = new V3();
     const wl = LM.water !== undefined ? (LM.water + 0.8) / S : -1e9, none = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < nt; i++) {
       const x = T[i * 8] / S, z = -T[i * 8 + 1] / S, gy = groundAt(x, z), h = Math.max(3, T[i * 8 + 3]) / S, rad = T[i * 8 + 4] / S, ry = Math.max(h * 0.36, rad * 0.8), cy = gy + h - ry * 0.95;
-      const { crowns, cores, trunks } = sets[tileOf[i]], si = slot[i];
+      const { crowns, cores, trunks, far } = sets[tileOf[i]], si = slot[i];
     const LC = Hd.landmarks && Hd.landmarks.models && Hd.landmarks.models.find((m) => m.type === 'longchamp');
       let wet = 0; if (wl > -1e8) for (let a = 0; a < 8; a++) if (groundAt(x + Math.cos(a * 0.7854) * 7.5, z + Math.sin(a * 0.7854) * 7.5) < wl) wet++;
       if (Hd.kiosque && Math.hypot(x - Hd.kiosque.x, z - Hd.kiosque.z) < 5.2 / S + rad * 0.7) wet = 9;
       if (Hd.name === 'Marseille BB' && Hd.half >= 1650 && Math.hypot(x - FEU.x / S, z + FEU.y / S) < (FEU.R + 6) / S + rad) wet = 9;
       if (LC && longchampWet(LC, x * S, z * S, rad * S)) wet = 9;                                                    // nor in the basins and the cascade of the Palais Longchamp      // nor next to the bonfire of La Plaine      // nor does a plane tree grow through the Kiosque
-      if (wet >= 5) { crowns.setMatrixAt(si, none); cores.setMatrixAt(si, none); for (let b = 0; b < 3; b++) trunks.setMatrixAt(si * 3 + b, none); continue; }      // what the laser took for a tree out in the harbour is a mast
-      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
-      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); cores.setColorAt(si, c3.multiplyScalar(0.3));
+      if (wet >= 5) { crowns.setMatrixAt(si, none); cores.setMatrixAt(si, none); far.setMatrixAt(si, none); for (let b = 0; b < 3; b++) trunks.setMatrixAt(si * 3 + b, none); continue; }      // what the laser took for a tree out in the harbour is a mast
+      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); far.setMatrixAt(si, m4); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
+      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); far.setColorAt(si, c3.multiplyScalar(0.62)); cores.setColorAt(si, c3.multiplyScalar(0.3 / 0.62));
       const th = Math.max(0.05, cy - gy), tr = (0.16 + 0.03 * T[i * 8 + 4]) / S; trunks.setMatrixAt(si * 3, m4.compose(pp.set(x, gy + th / 2, z), qq, sc.set(tr, th, tr)));
       for (let b = 0; b < 2; b++) {                                          // two limbs forking into the crown
         const a = rnd() * 6.28, len = ry * 1.1; dir.set(Math.cos(a) * 0.55, 1, Math.sin(a) * 0.55).normalize(); qq.setFromUnitVectors(up, dir);
@@ -2995,7 +3001,8 @@ function buildCity(D, opt = {}) {
       }
       spheres.push([x, cy, z, Math.min(rad, ry) * 0.9]); segs.push([x, z, x, z, gy, cy, 0.3 / S]);
     }
-    for (const st of sets) if (st) { const { crowns, cores, trunks } = st; crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = true; for (const m of [crowns, cores, trunks]) { m.computeBoundingSphere(); m.computeBoundingBox(); } G.add(crowns, cores, trunks); } }
+    sets.forEach((st, k) => { if (!st) return; const { crowns, cores, trunks, far } = st; crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = far.receiveShadow = true; for (const m of [crowns, cores, trunks, far]) { m.computeBoundingSphere(); m.computeBoundingBox(); } G.add(crowns, cores, trunks, far);
+      tier(trunks, k, 0, 240); tier(crowns, k, 0, 480); tier(cores, k, 0, 480); tier(far, k, 480, 1e9); }); }
 
   // ---- street furniture from the road network: lamp posts and parked cars, kept clear of buildings, trees and the courses
   { const roads = Hd.roads || [], lamps = [], cars = [], cell = (x, z) => { const c = Math.floor((x + hg) / cg), r = Math.floor((z + hg) / cg); return c < 1 || r < 1 || c >= n - 1 || r >= n - 1 ? -1 : r * n + c; };
@@ -3031,26 +3038,22 @@ function buildCity(D, opt = {}) {
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), pp = new V3(), c3 = new THREE.Color();
     // lamp posts: dark green pole, arm and lantern, as on Marseille streets
     const poleMat = flat(0x1f2a24, 0.55, 0.6), lanternMat = new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc878, emissiveIntensity: 0.6, roughness: 0.3 }); amb.night.push({ mat: lanternMat, key: 'emissiveIntensity', day: 0.6, night: 9 });
-    const H = 6.2 / S, pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05 / S, 0.09 / S, H, 8), poleMat, lamps.length), arm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06 / S, 0.06 / S, 1.1 / S), poleMat, lamps.length), lan = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12 / S, 0.22 / S, 0.35 / S, 8), lanternMat, lamps.length);
-    lamps.forEach(([x, z, dx, dz], i) => {
-      const gy = groundAt(x, z), yaw = Math.atan2(dx, dz); qq.setFromEuler(_e.set(0, yaw, 0));
-      pole.setMatrixAt(i, m4.compose(pp.set(x, gy + H / 2, z), qq, sc.set(1, 1, 1))); arm.setMatrixAt(i, m4.compose(pp.set(x + dx * 0.5 / S, gy + H - 0.1 / S, z + dz * 0.5 / S), qq, sc.set(1, 1, 1)));
-      lan.setMatrixAt(i, m4.compose(pp.set(x + dx * 1.0 / S, gy + H - 0.3 / S, z + dz * 1.0 / S), qq, sc.set(1, 1, 1)));
-      segs.push([x, z, x, z, gy, gy + H, 0.09 / S]);
-    });
-    pole.castShadow = arm.castShadow = true; G.add(pole, arm, lan);
+    const H = 6.2 / S, poleGeo = new THREE.CylinderGeometry(0.05 / S, 0.09 / S, H, 8), armGeo = new THREE.BoxGeometry(0.06 / S, 0.06 / S, 1.1 / S), lanGeo = new THREE.CylinderGeometry(0.12 / S, 0.22 / S, 0.35 / S, 8);
+    for (const [k, L] of byTile(lamps)) { const pole = new THREE.InstancedMesh(poleGeo, poleMat, L.length), arm = new THREE.InstancedMesh(armGeo, poleMat, L.length), lan = new THREE.InstancedMesh(lanGeo, lanternMat, L.length);
+      L.forEach((li, i) => { const [x, z, dx, dz] = lamps[li], gy = groundAt(x, z), yaw = Math.atan2(dx, dz); qq.setFromEuler(_e.set(0, yaw, 0));
+        pole.setMatrixAt(i, m4.compose(pp.set(x, gy + H / 2, z), qq, sc.set(1, 1, 1))); arm.setMatrixAt(i, m4.compose(pp.set(x + dx * 0.5 / S, gy + H - 0.1 / S, z + dz * 0.5 / S), qq, sc.set(1, 1, 1)));
+        lan.setMatrixAt(i, m4.compose(pp.set(x + dx * 1.0 / S, gy + H - 0.3 / S, z + dz * 1.0 / S), qq, sc.set(1, 1, 1))); });
+      pole.castShadow = arm.castShadow = true; for (const m of [pole, arm, lan]) { m.computeBoundingSphere(); G.add(m); } tier(pole, k, 0, 420); tier(arm, k, 0, 260); tier(lan, k, 0, 700); }
+    lamps.forEach(([x, z]) => { const gy = groundAt(x, z); segs.push([x, z, x, z, gy, gy + H, 0.09 / S]); });
     // parked cars: body, glasshouse and wheels
-    const body = new THREE.InstancedMesh(new RoundedBoxGeometry(1.75 / S, 0.75 / S, 4.1 / S, 2, 0.18 / S), new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.15 }), cars.length);
-    const cabin = new THREE.InstancedMesh(new RoundedBoxGeometry(1.55 / S, 0.6 / S, 2.2 / S, 2, 0.2 / S), new THREE.MeshPhysicalMaterial({ color: 0x1a2028, roughness: 0.08, metalness: 0.2, clearcoat: 1 }), cars.length);
-    const wheel = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.32 / S, 0.32 / S, 0.22 / S, 14), flat(0x141414, 0.8, 0), cars.length * 4);
-    cars.forEach(([x, z, yaw, col], i) => {
-      const gy = groundAt(x, z); qq.setFromEuler(_e.set(0, yaw, 0)); c3.set(col);
-      body.setMatrixAt(i, m4.compose(pp.set(x, gy + 0.62 / S, z), qq, sc.set(1, 1, 1))); body.setColorAt(i, c3);
-      const bx = Math.sin(yaw), bz = Math.cos(yaw); cabin.setMatrixAt(i, m4.compose(pp.set(x - bx * 0.2 / S, gy + 1.22 / S, z - bz * 0.2 / S), qq, sc.set(1, 1, 1)));
-      let k = 0; for (const f of [-1.35, 1.35]) for (const sdd of [-0.8, 0.8]) { const wq = new THREE.Quaternion().setFromEuler(_e.set(0, yaw, Math.PI / 2)); wheel.setMatrixAt(i * 4 + k++, m4.compose(pp.set(x + bx * f / S + bz * sdd / S, gy + 0.32 / S, z + bz * f / S - bx * sdd / S), wq, sc.set(1, 1, 1))); }
-      segs.push([x - bx * 1.8 / S, z - bz * 1.8 / S, x + bx * 1.8 / S, z + bz * 1.8 / S, gy, gy + 1.5 / S, 0.82 / S]);
-    });
-    body.castShadow = cabin.castShadow = body.receiveShadow = true; G.add(body, cabin, wheel);
+    const bodyGeo = new RoundedBoxGeometry(1.75 / S, 0.75 / S, 4.1 / S, 2, 0.18 / S), bodyMat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.15 }), cabinGeo = new RoundedBoxGeometry(1.55 / S, 0.6 / S, 2.2 / S, 2, 0.2 / S), cabinMat = new THREE.MeshPhysicalMaterial({ color: 0x1a2028, roughness: 0.08, metalness: 0.2, clearcoat: 1 }), wheelGeo = new THREE.CylinderGeometry(0.32 / S, 0.32 / S, 0.22 / S, 14), wheelMat = flat(0x141414, 0.8, 0);
+    for (const [k, L] of byTile(cars)) { const body = new THREE.InstancedMesh(bodyGeo, bodyMat, L.length), cabin = new THREE.InstancedMesh(cabinGeo, cabinMat, L.length), wheel = new THREE.InstancedMesh(wheelGeo, wheelMat, L.length * 4);
+      L.forEach((ci, i) => { const [x, z, yaw, col] = cars[ci], gy = groundAt(x, z); qq.setFromEuler(_e.set(0, yaw, 0)); c3.set(col);
+        body.setMatrixAt(i, m4.compose(pp.set(x, gy + 0.62 / S, z), qq, sc.set(1, 1, 1))); body.setColorAt(i, c3);
+        const bx = Math.sin(yaw), bz = Math.cos(yaw); cabin.setMatrixAt(i, m4.compose(pp.set(x - bx * 0.2 / S, gy + 1.22 / S, z - bz * 0.2 / S), qq, sc.set(1, 1, 1)));
+        let w = 0; for (const fr of [-1.35, 1.35]) for (const sdd of [-0.8, 0.8]) { const wq = new THREE.Quaternion().setFromEuler(_e.set(0, yaw, Math.PI / 2)); wheel.setMatrixAt(i * 4 + w++, m4.compose(pp.set(x + bx * fr / S + bz * sdd / S, gy + 0.32 / S, z + bz * fr / S - bx * sdd / S), wq, sc.set(1, 1, 1))); } });
+      body.castShadow = cabin.castShadow = body.receiveShadow = true; for (const m of [body, cabin, wheel]) { m.computeBoundingSphere(); G.add(m); } tier(body, k, 0, 650); tier(cabin, k, 0, 420); tier(wheel, k, 0, 170); }
+    cars.forEach(([x, z, yaw]) => { const gy = groundAt(x, z), bx = Math.sin(yaw), bz = Math.cos(yaw); segs.push([x - bx * 1.8 / S, z - bz * 1.8 / S, x + bx * 1.8 / S, z + bz * 1.8 / S, gy, gy + 1.5 / S, 0.82 / S]); });
     city.cars = cars.map(([x, z, yaw]) => [x, z, yaw, groundAt(x, z), -9]); city.carGrid = new Map(); city.cars.forEach((c, i) => { const k = Math.floor(c[1] / 1.2) * 8192 + Math.floor(c[0] / 1.2), L = city.carGrid.get(k); if (L) L.push(i); else city.carGrid.set(k, [i]); });   // for the scooter: cars to clear, cars to brush
     city.furniture = { lamps: lamps.length, cars: cars.length }; }
 
@@ -3174,6 +3177,14 @@ async function enterCity(which = 'marseille') {
   world.spawn.yaw = Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1]));
   amb.envAt = null; amb.id = rollAmbiance(); amb.played = false; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
   districtsEnter(which); departHome();
+}
+/* which tiles of trees, cars and lamp posts are drawn, from where the camera is: checked five times a second, for the city and for every neighbour on show */
+const tierClock = { t: 0 };
+function updateTiers(dt) {
+  if (!world.city || !city.col || (tierClock.t -= dt) > 0) return; tierClock.t = 0.2;
+  const S = city.col.S, cx = camera.position.x, cz = camera.position.z, cy = camera.position.y;
+  const pass = (T, off) => { if (!T) return; for (const q of T) { const hgt = Math.max(0, cy - off.y) * S, d = Math.hypot(Math.max(0, Math.hypot(q.x + off.x - cx, q.z + off.z - cz) - q.r) * S, hgt * 0.5), was = q.o.visible, m = was ? 30 : 0; q.o.visible = d >= q.min - m && d < q.max + m; } };      // 30 m of slack either way: no flicker on a boundary
+  pass(city.tiers, city.off); if (dist.list) for (const d of dist.list) if (d.state) pass(d.state.tiers, d.state.off);
 }
 function leaveCity() {
   if (!world.city) return;
@@ -5307,7 +5318,7 @@ const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }, { id
   { id: 'global-c1', off: [-531.25, 125], box: [-650, -37.5, -412.5, 287.5], name: 'Catalans · Pharo' }, { id: 'global-c2', off: [-531.25, 450], box: [-650, 287.5, -412.5, 612.5], name: 'Corniche · Vallon des Auffes' },
   { id: 'global-s1', off: [-175, 631.25], box: [-412.5, 412.5, 62.5, 850], name: 'Endoume · Roucas-Blanc · Prophète' }, { id: 'global-s2', off: [-200, 962.5], box: [-412.5, 850, 12.5, 1075], name: 'Plages du Prado · David' }, { id: 'global-s3', off: [225, 962.5], box: [12.5, 850, 437.5, 1075], name: 'Prado 2 · Borély · Cité radieuse' }] };
 const dist = { list: null, cur: 0, t: 0, near: 600, far: 1700 };             // far: beyond it a neighbour that is not the first district is let go (built again on the way back)                        // near: metres from a border at which the neighbour is fetched and built
-const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea'];
+const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea', 'tiers'];
 function cityState() { const s = { toSun: city.toSun.clone(), off: city.off.clone(), night: amb.night.slice(), gulls: amb.gulls, skyMat: amb.sky, street: streetView.ix }; for (const k of CITY_KEYS) s[k] = city[k]; return s; }
 function citySet(s) { for (const k of CITY_KEYS) city[k] = s[k]; city.toSun.copy(s.toSun); city.off.copy(s.off); amb.night.length = 0; amb.night.push(...s.night); amb.gulls = s.gulls; amb.sky = s.skyMat; streetView.ix = s.street; streetView.cur = -1; }
 function districtGhost(s, on) { for (const o of [s.sky, s.far && s.far.mesh, s.sea]) if (o) o.visible = !on; }          // a neighbour shows neither its own sky, nor its sea, nor its far relief
@@ -6381,7 +6392,7 @@ function tick(h) {
 function frame(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
-  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt); districtUpdate(dt); updateVelodrome(dt); updateConcert(dt);
+  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt); districtUpdate(dt); updateTiers(dt); updateVelodrome(dt); updateConcert(dt);
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1) * (liv.slowT > 0 ? 0.3 : 1); let n = 0;
     while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
