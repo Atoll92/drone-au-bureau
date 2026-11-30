@@ -473,6 +473,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SPARK_URL = 'https://cdn.jsdelivr.net/npm/@sparkjsdev/spark@2.4.0/dist/spark.module.min.js';
 const V3 = THREE.Vector3;
@@ -2762,7 +2763,7 @@ function buildCity(D, opt = {}) {
   amb.night.length = 0;
   const Hd = cityHead(D.head, opt.S || D.head.S), S = Hd.S, n = Hd.n, cg = Hd.cs / S, hg = Hd.half / S, G = city.group, z0 = Hd.zmin - Hd.alt0, cuts = opt.cuts || null;
   if (city.built) disposeCity();
-  buildFacadeLibrary(); const CU = Hd.cu || 100, CM = Hd.cs / 0.5, TILES = Math.max(3, Math.round(2 * Hd.half / 180)), LODD = 300 / S;      // footprint units to the metre; cell size against the 50 cm the roof rules were written for
+  buildFacadeLibrary(); const CU = Hd.cu || 100, CM = Hd.cs / 0.5, TILES = Math.max(3, Math.round(2 * Hd.half / 180)), BT = Math.max(3, Math.round(2 * Hd.half / 420)), LODD = 300 / S;      // TILES: 180 m tiles for trees and street furniture; BT: 420 m tiles for ground, walls and roofs (a draw call costs the processor more than a few thousand triangles cost the graphics card)      // footprint units to the metre; cell size against the 50 cm the roof rules were written for
   const kq = Hd.kiosque ? Hd.kiosque.i : -1, ids = D.ids.slice(), LM = Hd.landmarks || {}, om = LM.ombriere ? LM.ombriere.i : -1, ghost = new Set([...(LM.ndg ? LM.ndg.hide : []), ...(LM.hide || [])]), gone = new Set([kq, om, ...(LM.open || [])]); gone.delete(-1); let mute = false;
   for (let i = 0; i < n * n; i++) if (ids[i] && gone.has(ids[i] - 1)) ids[i] = 0;   // the kiosk is replaced, see below
   const gnd = new Float32Array(n * n), roof = new Float32Array(n * n).fill(-1e9);
@@ -2821,7 +2822,7 @@ function buildCity(D, opt = {}) {
     if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
     const cs4 = gs === 4 ? 2 : 4, ci = []; for (let r = 0; r + cs4 < m; r += cs4) for (let c = 0; c + cs4 < m; c += cs4) { const a = r * m + c; ci.push(a, a + cs4 * m, a + cs4, a + cs4, a + cs4 * m, a + cs4 * m + cs4); }
     const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(trim ? geo.index : new THREE.BufferAttribute(new Uint32Array(ci), 1));
-    const coarse = addTiled(G, far, mat, false, true, TILES, hg, false); addLod(G, addTiled(G, geo, mat, false, true, TILES, hg, false), coarse, TILES, hg, LODD); }
+    const coarse = addTiled(G, far, mat, false, true, BT, hg, false); addLod(G, addTiled(G, geo, mat, false, true, BT, hg, false), coarse, BT, hg, LODD); }
 
   // ---- walls
   const W = { upper: { p: [], n: [], u: [], c: [] }, street: { p: [], n: [], u: [], c: [] }, blind: { p: [], n: [], u: [], c: [] }, stone: { p: [], n: [], u: [], c: [] } }, segs = [], col = new THREE.Color();
@@ -2894,7 +2895,7 @@ function buildCity(D, opt = {}) {
     // plaster grain of the library (second UV set, in metres) gives the sun something to catch when the drone is close
     const grain = city.tex.blind.normalMap.clone(); grain.channel = 1; grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.needsUpdate = true;
     const m = new THREE.MeshStandardMaterial({ map: D.photoTex[pg], roughness: 0.92, metalness: 0, color: 0xd8d8d8, emissive: 0xffffff, emissiveMap: D.photoTex[pg], emissiveIntensity: 0.22, normalMap: grain, normalScale: new THREE.Vector2(0.55, 0.55) });
-    ambWindows(m, null, 0.16); addTiled(G, geo, m, true, true, TILES, hg); city.photoMesh[pg] = { material: m };
+    ambWindows(m, null, 0.16); addTiled(G, geo, m, true, true, BT, hg); city.photoMesh[pg] = { material: m };
   });
   city.photoQuads = nPhoto;
   // ramparts (head.walls: the line of each wall, its foot and its top): a battered stone wall on a sloping base, a parapet, a walk behind it.
@@ -2924,7 +2925,7 @@ function buildCity(D, opt = {}) {
   for (const k of ['upper', 'street', 'blind', 'stone']) {
     const o = W[k], geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
-    addTiled(G, geo, city.mat[k], true, true, TILES, hg);
+    addTiled(G, geo, city.mat[k], true, true, BT, hg);
   }
 
   // ---- roofs: grid cells of the surface model, their rim pulled onto the footprint so it meets the wall top
@@ -2956,7 +2957,7 @@ function buildCity(D, opt = {}) {
       for (const v of [con, ...holes].flat()) { P2.push(v.x, b.eave + (b.ridge || 0) * 0.45 + 0.15 / S, v.y); U2.push(uvOf(v.x), uvOf(v.y)); } for (const t of tri) I2.push(base + t[0], base + t[2], base + t[1]); });
     const cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); cap.setAttribute('uv', new THREE.Float32BufferAttribute(U2, 2)); cap.setIndex(new THREE.BufferAttribute(new Uint32Array(I2), 1)); cap.computeVertexNormals();
     { const nrm = cap.attributes.normal; let up = 0; for (let i = 0; i < nrm.count; i += 97) up += nrm.getY(i); if (up < 0) { const ix = cap.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } cap.computeVertexNormals(); } }
-    if (flat) addTiled(G, cap, roofMat, true, true, TILES, hg, false); else addLod(G, addTiled(G, geo, roofMat, true, true, TILES, hg, false), addTiled(G, cap, roofMat, true, true, TILES, hg, false), TILES, hg, LODD);
+    if (flat) addTiled(G, cap, roofMat, true, true, BT, hg, false); else addLod(G, addTiled(G, geo, roofMat, true, true, BT, hg, false), addTiled(G, cap, roofMat, true, true, BT, hg, false), BT, hg, LODD);
     city.stats = { roofVerts: P.length / 3, roofTris: I.length / 3, wallQuads: (W.upper.p.length + W.street.p.length + W.blind.p.length) / 18, buildings: Bs.length };
   }
 
@@ -2987,20 +2988,23 @@ function buildCity(D, opt = {}) {
     const tileOf = new Uint16Array(nt), slot = new Uint32Array(nt), tcount = new Uint32Array(TILES * TILES), tw = 2 * hg / TILES;
     for (let i = 0; i < nt; i++) { const tx = clamp(Math.floor((T[i * 8] / S + hg) / tw), 0, TILES - 1), tz = clamp(Math.floor((-T[i * 8 + 1] / S + hg) / tw), 0, TILES - 1); tileOf[i] = tz * TILES + tx; slot[i] = tcount[tileOf[i]]++; }
     const farGeo = new THREE.IcosahedronGeometry(0.92, 0), farMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: false });
-    const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3), far: new THREE.InstancedMesh(farGeo, farMat, c) } : null);
+    const sets = Array.from(tcount, (c) => c ? { crowns: new THREE.InstancedMesh(cardGeo, leafMat, c), cores: new THREE.InstancedMesh(coreGeo, coreMat, c), trunks: new THREE.InstancedMesh(trunkGeo, trunkMat, c * 3) } : null);
+    // the far crowns go by the large tiles (a draw call each): few objects for the thousands of trees one sees from the air
+    const bw = 2 * hg / BT, bOf = (i) => clamp(Math.floor((-T[i * 8 + 1] / S + hg) / bw), 0, BT - 1) * BT + clamp(Math.floor((T[i * 8] / S + hg) / bw), 0, BT - 1), bcount = new Uint32Array(BT * BT), bslot = new Uint32Array(nt);
+    for (let i = 0; i < nt; i++) bslot[i] = bcount[bOf(i)]++; const fars = Array.from(bcount, (c) => c ? new THREE.InstancedMesh(farGeo, farMat, c) : null);
     const m4 = new THREE.Matrix4(), qq = new THREE.Quaternion(), sc = new V3(), pp = new V3(), c3 = new THREE.Color(), up = new V3(0, 1, 0), dir = new V3();
     const wl = LM.water !== undefined ? (LM.water + 0.8) / S : -1e9, none = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < nt; i++) {
       const x = T[i * 8] / S, z = -T[i * 8 + 1] / S, gy = groundAt(x, z), h = Math.max(3, T[i * 8 + 3]) / S, rad = T[i * 8 + 4] / S, ry = Math.max(h * 0.36, rad * 0.8), cy = gy + h - ry * 0.95;
-      const { crowns, cores, trunks, far } = sets[tileOf[i]], si = slot[i];
+      const { crowns, cores, trunks } = sets[tileOf[i]], si = slot[i], far = fars[bOf(i)], fi = bslot[i];
     const LC = Hd.landmarks && Hd.landmarks.models && Hd.landmarks.models.find((m) => m.type === 'longchamp');
       let wet = 0; if (wl > -1e8) for (let a = 0; a < 8; a++) if (groundAt(x + Math.cos(a * 0.7854) * 7.5, z + Math.sin(a * 0.7854) * 7.5) < wl) wet++;
       if (Hd.kiosque && Math.hypot(x - Hd.kiosque.x, z - Hd.kiosque.z) < 5.2 / S + rad * 0.7) wet = 9;
       if (Hd.name === 'Marseille BB' && Hd.half >= 1650 && Math.hypot(x - FEU.x / S, z + FEU.y / S) < (FEU.R + 6) / S + rad) wet = 9;
       if (LC && longchampWet(LC, x * S, z * S, rad * S)) wet = 9;                                                    // nor in the basins and the cascade of the Palais Longchamp      // nor next to the bonfire of La Plaine      // nor does a plane tree grow through the Kiosque
-      if (wet >= 5) { crowns.setMatrixAt(si, none); cores.setMatrixAt(si, none); far.setMatrixAt(si, none); for (let b = 0; b < 3; b++) trunks.setMatrixAt(si * 3 + b, none); continue; }      // what the laser took for a tree out in the harbour is a mast
-      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); far.setMatrixAt(si, m4); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
-      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); far.setColorAt(si, c3.multiplyScalar(0.62)); cores.setColorAt(si, c3.multiplyScalar(0.3 / 0.62));
+      if (wet >= 5) { crowns.setMatrixAt(si, none); cores.setMatrixAt(si, none); far.setMatrixAt(fi, none); for (let b = 0; b < 3; b++) trunks.setMatrixAt(si * 3 + b, none); continue; }      // what the laser took for a tree out in the harbour is a mast
+      qq.setFromEuler(_e.set(0, rnd() * 6.28, 0)); const k = 1.12 + rnd() * 0.12; crowns.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad * k, ry * k, rad * k))); far.setMatrixAt(fi, m4); cores.setMatrixAt(si, m4.compose(pp.set(x, cy, z), qq, sc.set(rad, ry, rad)));
+      c3.setRGB(T[i * 8 + 5], T[i * 8 + 6], T[i * 8 + 7], THREE.SRGBColorSpace).lerp(_treeGreen, 0.45).multiplyScalar(1.55 + rnd() * 0.3); crowns.setColorAt(si, c3); far.setColorAt(fi, c3.multiplyScalar(0.62)); cores.setColorAt(si, c3.multiplyScalar(0.3 / 0.62));
       const th = Math.max(0.05, cy - gy), tr = (0.16 + 0.03 * T[i * 8 + 4]) / S; trunks.setMatrixAt(si * 3, m4.compose(pp.set(x, gy + th / 2, z), qq, sc.set(tr, th, tr)));
       for (let b = 0; b < 2; b++) {                                          // two limbs forking into the crown
         const a = rnd() * 6.28, len = ry * 1.1; dir.set(Math.cos(a) * 0.55, 1, Math.sin(a) * 0.55).normalize(); qq.setFromUnitVectors(up, dir);
@@ -3008,8 +3012,10 @@ function buildCity(D, opt = {}) {
       }
       spheres.push([x, cy, z, Math.min(rad, ry) * 0.9]); segs.push([x, z, x, z, gy, cy, 0.3 / S]);
     }
-    sets.forEach((st, k) => { if (!st) return; const { crowns, cores, trunks, far } = st; crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = far.receiveShadow = true; for (const m of [crowns, cores, trunks, far]) { m.computeBoundingSphere(); m.computeBoundingBox(); } G.add(crowns, cores, trunks, far);
-      tier(trunks, k, 0, 240); tier(crowns, k, 0, 480); tier(cores, k, 0, 480); tier(far, k, 480, 1e9); }); }
+    sets.forEach((st, k) => { if (!st) return; const { crowns, cores, trunks } = st; crowns.castShadow = cores.castShadow = trunks.castShadow = true; crowns.receiveShadow = cores.receiveShadow = true; for (const m of [crowns, cores, trunks]) { m.computeBoundingSphere(); m.computeBoundingBox(); } G.add(crowns, cores, trunks);
+      tier(trunks, k, 0, 240); tier(crowns, k, 0, 480); tier(cores, k, 0, 480); });
+    fars.forEach((far, k) => { if (!far) return; far.receiveShadow = true; far.computeBoundingSphere(); far.computeBoundingBox(); G.add(far);      // drawn from 200 m of its tile on: nearer trees keep it inside their leaves, like a second core, so nothing shows when a small tile changes hands
+      city.tiers.push({ o: far, x: -hg + (k % BT + 0.5) * bw, z: -hg + (((k / BT) | 0) + 0.5) * bw, r: bw * 0.71, min: 200, max: 1e9 }); }); }
 
   // ---- street furniture from the road network: lamp posts and parked cars, kept clear of buildings, trees and the courses
   { const roads = Hd.roads || [], lamps = [], cars = [], cell = (x, z) => { const c = Math.floor((x + hg) / cg), r = Math.floor((z + hg) / cg); return c < 1 || r < 1 || c >= n - 1 || r >= n - 1 ? -1 : r * n + c; };
@@ -3984,6 +3990,19 @@ function setStreetNames(on) {
    the Cantini fountain of place Castellane, the striped domes of the Major, the steps of Saint-Charles, the Monument des Mobiles.
    Each is placed, turned and sized from the pack (OpenStreetMap outline, LiDAR heights); the models are written in real metres
    in a frame whose +X is the monument's front, then scaled by 1/S. */
+/* A hand-built monument is a hundred small parts; drawn one by one they cost the processor far more than they are worth.
+   The parts that never move and share a material are welded into one mesh (same look, same shadows): a monument is then a handful of draw calls.
+   Left alone: instanced meshes, transparent or multi-material parts, anything with children or marked userData.keep. */
+const STATIC_MONUMENTS = new Set(['reformes', 'aix', 'mobiles', 'major', 'escalier', 'tour', 'pharo', 'mucem', 'villamed', 'passerelle', 'david', 'lcwing']);
+function compactGroup(g) {
+  g.updateMatrixWorld(true); const inv = new THREE.Matrix4().copy(g.matrixWorld).invert(), B = new Map(), m4 = new THREE.Matrix4();
+  g.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.children.length || o.userData.keep || o.material.transparent || !o.visible || !o.geometry.attributes.position) return;
+    const k = [o.material.uuid, +o.castShadow, +o.receiveShadow, +!!o.userData.noAO, o.renderOrder, Object.keys(o.geometry.attributes).sort().join()].join('|'), L = B.get(k); if (L) L.push(o); else B.set(k, [o]); });
+  for (const L of B.values()) { if (L.length < 2) continue;
+    const geos = L.map((o) => { const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); q.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld)); return q; }), merged = mergeGeometries(geos, false); if (!merged) continue;
+    const o0 = L[0], m = new THREE.Mesh(merged, o0.material); m.castShadow = o0.castShadow; m.receiveShadow = o0.receiveShadow; m.renderOrder = o0.renderOrder; if (o0.userData.noAO) m.userData.noAO = true;
+    for (const o of L) o.parent.remove(o); for (const q of geos) q.dispose(); g.add(m); }
+}
 function buildMonuments(D, G, groundAt, segs, spheres, S) {
   const LM = D.head.landmarks, list = LM && LM.models; if (!list) return;
   const std = (color, rough = 0.85, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
@@ -3993,7 +4012,7 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
   const prism = (g, w, h, len, x, y, z, mat, alongX = true) => {                                                               // a gable roof: ridge along X (or Z)
     const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]), geo = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false }); geo.translate(0, 0, -len / 2);
     if (alongX) geo.rotateY(Math.PI / 2); return mk(g, geo, mat, x, y, z); };
-  const place = (g, M, sink = 0) => { g.scale.setScalar(1 / S); g.position.set(M.x / S, M.base / S - sink / S, M.z / S); g.rotation.y = Math.atan2(-M.ax[1], M.ax[0]); G.add(g); };
+  const place = (g, M, sink = 0) => { if (STATIC_MONUMENTS.has(M.type)) compactGroup(g); g.scale.setScalar(1 / S); g.position.set(M.x / S, M.base / S - sink / S, M.z / S); g.rotation.y = Math.atan2(-M.ax[1], M.ax[0]); G.add(g); };
   const world = (M, lx, lz) => { const c = M.ax[0], s = M.ax[1]; return [(M.x + lx * c - lz * s) / S, (M.z + lx * s + lz * c) / S]; };          // model metres -> level axes (the frame turned so that +X is ax)
   const capsule = (M, x0, z0, x1, z1, y0, y1, r) => { const a = world(M, x0, z0), b = world(M, x1, z1); segs.push([a[0], a[1], b[0], b[1], (M.base + y0) / S, (M.base + y1) / S, r / S]); };
   // stone with courses, and openings drawn on it: [x, y, w, h, kind] in metres from the bottom left; kind: 'lancet', 'door', 'rose', 'arch', 'louvre', 'panel'
