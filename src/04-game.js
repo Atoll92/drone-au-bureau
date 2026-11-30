@@ -257,6 +257,7 @@ function leaveScan() {
   $('scanbar').hidden = true; scanStatus('');
 }
 const LEDE = {
+  global: "Marseille en sept quartiers d'un seul tenant : le Vieux-Port, le Panier et le MUCEM, la Bonne Mère, la Corniche et le vallon des Auffes, les plages du Prado, la Cité radieuse et le Vélodrome. 51\u00a0000 immeubles et autant d'arbres à l'échelle 1:4, d'après les données ouvertes de l'IGN, d'OpenStreetMap et de Panoramax. En vol libre, cherchez votre rue sur la carte et décollez devant chez vous ; O prend une photo, « Partager ce lieu » donne le lien de l'endroit.",
   bureau: "Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5\u00a0m, vous êtes hors de portée.",
   monde: "Le bureau scanné, posé à sa vraie place au deuxième étage du 18 rue d'Italie. Un tour du Carton, puis sortie par la fenêtre à barreaux du couloir, côté cour (les barreaux ont été sciés), par-dessus le toit jusqu'à la rue, et retour par la même fenêtre. En voiture, on reste dedans : l'appui est à un mètre du sol.",
   bb: "Marseille en grand : 2,4\u00a0km de côté, du Vieux-Port à la gare Saint-Charles, des Réformés à la Major, de la Plaine à Castellane et jusqu'à Notre-Dame de la Garde, 24\u00a0000 immeubles, toujours à l'échelle 1:4. Le grand tour part du bureau, remonte la Canebière jusqu'aux Réformés, grimpe l'escalier de Saint-Charles, passe la Porte d'Aix, le Panier et la Major, survole le port, monte à la Bonne Mère et revient par Castellane et la Plaine. Relief et toits d'après le LiDAR de l'IGN, voirie et arbres d'après OpenStreetMap, façades photographiées (Panoramax) là où elles existent ; le nom de la rue et le numéro s'affichent en bas à gauche (Base Adresse Nationale).",
@@ -302,7 +303,7 @@ function syncLevelUi() {
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
   departUi(); $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('amb-row').hidden = !world.city; ambLabel();
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
-  if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
+  if (lvl) { $('kicker').textContent = { bureau: 'Niveau « Bureau test »', marseille: "Niveau « Marseille, rue d'Italie »", bb: 'Niveau « Marseille BB » · 5,8 km²', global: 'Niveau « Marseille global » · 7 quartiers, 20 km²', monde: 'Niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
 function backToOffice() {
   recClear(); buildRoom(LEVEL_BUREAU); syncFx(); syncLevelUi();
@@ -312,7 +313,7 @@ function exitScan() { leaveScan(); backToOffice(); }
 /* Come back to the level played last. A level that failed to open is not tried again automatically. */
 const levelRestore = { busy: true };
 async function restoreLevel() {
-  const want = store.get('drone-bureau-niveau') || '', failed = store.get('drone-bureau-niveau-essai') === want;
+  lienBoot(); const want = store.get('drone-bureau-niveau') || '', failed = store.get('drone-bureau-niveau-essai') === want;
   levelRestore.busy = false;
   if (!want || want === 'bureau' || failed || game.state === 'play') return;
   store.set('drone-bureau-niveau-essai', want);
@@ -334,8 +335,10 @@ async function setLevel(id) {
   } else if (id === 'marseille' || id === 'bb' || id === 'global') {
     if (world.city && !world.monde && world.cityId === id) return;
     levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une quarantaine de Mo)…' : id === 'global' ? 'Chargement de Marseille global (une cinquantaine de Mo)…' : 'Chargement de Marseille…');
-    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); departSync(); }
+    if (id !== 'marseille') loadBegin(id === 'bb' ? 'Marseille BB arrive' : 'Marseille arrive');
+    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); await departSync(); if (lien.note) { scanStatus(lien.note); lien.note = ''; } }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
+    finally { if (id !== 'marseille') loadEnd(); }
     levelBusy = false;
   } else if (world.city || world.isScan) { if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
 }
@@ -482,6 +485,7 @@ function renderKeys() {
   ];
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['Stick droit haut · bas', 'Se pencher : en arrière pour le wheelie, en avant pour la roue avant'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
+  rows.push(['O', 'Photo de la vue' + (world.city ? ', signée du nom de la rue' : '')]);
   if (settings.delivery && world.city) rows.push(['Livraison', 'S\'arrêter dans la zone orange pour prendre le colis, dans la verte pour le livrer'], ['F · clic gauche', 'Lancer le colis : livré s\'il traverse la colonne verte, bonus selon la distance'], ['K', 'Nouveau service']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
   const el = $('keys'); el.textContent = '';
@@ -686,7 +690,7 @@ function frame(now) {
   pf('camera', () => updateCamera(dt)); pf('hud', () => updateHud(dt));
   // in FPV the camera sits inside the airframe: stop drawing it but keep its shadow
   ghostDrone(((game.state === 'play' || game.state === 'paused') && viewOf() === 'fpv' && drone.state !== 'held') || (game.state === 'replay' && rp.onboard));
-  pf('render', () => renderFrame(dt, now));
+  pf('render', () => renderFrame(dt, now)); if (photo.want) photoTake();
   requestAnimationFrame(frame);
 }
 function ghostDrone(on) {
@@ -746,4 +750,4 @@ function start(saved) {
 }
 window.claude?.hot?.snapshot?.(() => ({ mode: settings.mode, cam: settings.cam, craft: settings.craft }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.__game = { THREE, LITE, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };
+window.__game = { THREE, LITE, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };

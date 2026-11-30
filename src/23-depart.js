@@ -38,7 +38,7 @@ async function departApply(pt) {
   try {
     let j = 0; if (pt && L) { j = L.findIndex((d, i) => districtRects(d, i).some((r) => pt.x > r[0] + 3 && pt.x < r[2] - 3 && pt.z > r[1] + 3 && pt.z < r[3] - 3)); if (j < 0) { pt = null; j = 0; missed = true; } }
     if (pt && !L && !departIn(pt.x, pt.z)) { pt = null; missed = true; }
-    if (L && j !== dist.cur) { scanStatus('Chargement du quartier ' + L[j].name + '…'); await districtGoto(j); if (!live()) return false; }
+    if (L && j !== dist.cur) { scanStatus('Chargement du quartier ' + L[j].name + '…'); const far = !L[j].data; if (far) loadBegin(L[j].name.split(' · ')[0]); try { await districtGoto(j); } finally { if (far) loadEnd(); } if (!live()) return false; }
     const s = pt && departSpot(pt.x, pt.z);
     if (pt && !s) { missed = true; if (L && dist.cur !== 0) { await districtGoto(0); if (!live()) return false; } }
     if (s) { world.spawn.pos.set(s.x, world.groundAt(s.x, s.z), s.z); world.spawn.yaw = s.yaw; depart.at = { x: s.x, z: s.z }; const o = city.off, st = streetAt(s.x - o.x, s.z - o.z); depart.label = [st, L ? L[dist.cur].name : ''].filter(Boolean).join(' · '); }
@@ -59,7 +59,7 @@ function departSync() {
 function departUi() {
   const b = $('btn-start'), ok = departOk() && freeRoam() && game.menuKind !== 'pause'; b.hidden = !ok;
   $('start-label').textContent = depart.busy ? 'Départ : chargement du quartier…' : depart.at ? 'Départ : ' + (depart.label || 'point choisi') : "Départ : point d'origine";
-  $('btn-play').disabled = depart.busy;
+  $('btn-play').disabled = depart.busy; $('btn-share').hidden = !departOk() || depart.busy;
 }
 
 /* ---- the map */
@@ -68,7 +68,7 @@ function departClampView() { const V = depart.view, B = departBox(); V.k = clamp
 function departOpen() {
   if (!departOk() || depart.busy) return; const id = world.cityId, m = MAPS[id]; depart.open = true; $('startmap').hidden = false;
   const B = departBox(), V = depart.view; departFit(); V.k = depart.fit; V.x = (B[0] + B[2]) / 2; V.z = (B[1] + B[3]) / 2 + 60 / V.k;
-  depart.pick = depart.at ? { ...depart.at } : null; departInfo();
+  depart.pick = depart.at ? { ...depart.at } : null; departInfo(); ruesLoad();
   if (depart.imgFor !== id) { depart.img = null; depart.imgFor = id; depart.imgFail = false; const im = new Image(); im.onload = () => { if (depart.imgFor === id) { depart.img = im; departDraw(); } }; im.onerror = () => { if (depart.imgFor === id) { depart.imgFail = true; departDraw(); } }; im.src = m.src; }
   departDraw(); $('sm-ok').focus?.();
 }

@@ -13,6 +13,7 @@
     <div class="osd-btns">
       <button type="button" id="btn-cam" title="Changer de vue (C)">Vue FPV</button>
       <button type="button" id="btn-mode" title="Changer de mode (M)">Assisté</button>
+      <button type="button" id="btn-photo" title="Enregistrer une photo de la vue (O)">Photo</button>
       <button type="button" id="btn-snd" title="Couper ou remettre le son (N)">Son</button>
       <button type="button" id="btn-menu" title="Menu (Échap)">Menu</button>
     </div>
@@ -69,17 +70,30 @@
     <div class="place-btns"><button type="button" id="pl-l90">Tourner −90°</button><button type="button" id="pl-r90">Tourner +90°</button><button type="button" id="pl-cancel">Annuler</button><button type="button" id="pl-ok" class="primary">Valider</button></div>
   </div>
 </section>
+<section id="loading" hidden role="status" aria-live="polite">
+  <div class="ld-box">
+    <p class="ld-t" id="ld-title">Marseille arrive</p>
+    <div class="ld-bar" id="ld-bar"><i id="ld-fill"></i></div>
+    <p class="ld-s" id="ld-sub"></p>
+    <p class="ld-h">En attendant, les commandes :</p>
+    <dl class="keys" id="ld-keys"></dl>
+  </div>
+</section>
 <section id="startmap" hidden aria-label="Choisir le point de départ" role="dialog" aria-modal="true">
   <canvas id="sm-canvas" aria-label="Carte du niveau"></canvas>
+  <div class="sm-find" id="sm-find" hidden>
+    <input type="search" id="sm-q" placeholder="Votre rue, une place, un monument…" aria-label="Chercher une rue ou un lieu" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <ul id="sm-res" role="listbox" aria-label="Rues et lieux trouvés"></ul>
+  </div>
   <div class="sm-zoom"><button type="button" id="sm-in" aria-label="Zoomer">+</button><button type="button" id="sm-out" aria-label="Dézoomer">−</button></div>
   <div class="place-bar">
-    <p><b>D'où partir ?</b> Touchez la carte : le départ se cale sur la rue la plus proche. Glisser : déplacer la carte · molette, pincement ou + / − : zoom.</p>
+    <p><b>D'où partir ?</b> Cherchez une rue ou touchez la carte : le départ se cale sur la rue la plus proche. Glisser : déplacer la carte · molette, pincement ou + / − : zoom.</p>
     <p id="sm-info" role="status"></p>
     <div class="place-btns"><button type="button" id="sm-cancel">Annuler</button><button type="button" id="sm-home">Départ d'origine</button><button type="button" id="sm-ok" class="primary" disabled>Partir d'ici</button></div>
   </div>
 </section>
 <section id="menu" aria-label="Menu">
-  <p class="kicker" id="kicker">Prototype · niveau « Bureau test »</p>
+  <p class="kicker" id="kicker">Niveau « Bureau test »</p>
   <h1><svg class="mark" viewBox="0 0 64 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><ellipse cx="12" cy="9" rx="10" ry="3.2"/><ellipse cx="52" cy="9" rx="10" ry="3.2"/><path d="M12 12v5h40v-5M24 17l4 7h8l4-7"/></g></svg>Drone <em>au</em> bureau</h1>
   <p class="lede" id="lede">Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5&nbsp;m, vous êtes hors de portée.</p>
 
@@ -99,7 +113,7 @@
   <div class="seg" role="group" aria-label="Engin">
     <button type="button" id="craft-quad" aria-pressed="true"><b>Drone</b><span>Cinewhoop</span></button>
     <button type="button" id="craft-plane" aria-pressed="false"><b>Avion</b><span>13 cm, vol lent</span></button>
-    <button type="button" id="craft-car" aria-pressed="false"><b>Trottinette</b><span>Électrique, dérapages et turbo</span></button>
+    <button type="button" id="craft-car" aria-pressed="false"><b>Trott'</b><span>Trottinette électrique : dérapages et turbo</span></button>
   </div>
 
   <div class="seg" role="group" aria-label="Mode de pilotage" id="mode-seg">
@@ -118,6 +132,7 @@
     <button type="button" class="btn primary" id="btn-play">Décoller</button>
     <button type="button" class="btn" id="btn-restart" hidden>Recommencer</button>
     <button type="button" class="btn" id="btn-replay" hidden>Revoir le vol</button>
+    <button type="button" class="btn" id="btn-share" hidden title="Un lien qui ouvre le jeu à cet endroit précis">Partager ce lieu</button>
     <label class="btn" for="scan-file">Charger un scan<input type="file" id="scan-file" accept=".spz,.ply,.splat,.ksplat,.sog"></label>
     <label class="btn" for="add-file" id="add-label" hidden>Ajouter un scan au niveau<input type="file" id="add-file" accept=".spz,.ply,.splat,.ksplat,.sog"></label>
   </div>
@@ -146,6 +161,7 @@
   <dl class="keys" id="keys"></dl>
 
   <button type="button" class="link" id="btn-quality" title="Change la qualité d'image">Qualité : auto</button>
+  <a class="link" id="lnk-soutien" href="./#soutenir" hidden>Un café pour le prochain quartier</a>
 
   <p class="note"><b>Scan expérimental.</b> Fichier .spz ou .ply exporté de Scaniverse ou d'un autre outil de Gaussian Splatting. Il reste sur votre appareil. Les collisions, le sol et les portes sont calculés automatiquement.</p>
 </section>

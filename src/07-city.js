@@ -17,7 +17,12 @@ async function loadCityData(which = 'marseille', activate = true) {
     for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
   } else {                                                                 // the larger ones are fetched from beside it
     const r = await fetch(`levels/${which}/city.pack`); if (!r.ok) throw new Error(`levels/${which}/city.pack : ${r.status}`);
-    gz = new Uint8Array(await r.arrayBuffer());
+    if (r.body && r.body.getReader) {                                      // read in pieces, so that the loading screen can say how far it is
+      const rd = r.body.getReader(), parts = [], total = +r.headers.get('content-length') || 0; let got = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; loadBytes(which, got, total); }
+      gz = new Uint8Array(got); let o = 0; for (const p of parts) { gz.set(p, o); o += p.length; }
+    } else gz = new Uint8Array(await r.arrayBuffer());
+    if (loadUi.on) { loadSay('Construction des rues et des immeubles…'); await new Promise((ok) => setTimeout(ok, 50)); }
   }
   const raw = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   const hl = new DataView(raw.buffer).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + hl)));

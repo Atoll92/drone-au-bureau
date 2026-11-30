@@ -70,17 +70,23 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 function cycleQuality() {
-  const order = ['auto', 'high', 'medium', 'low'], cur = fx.auto ? 'auto' : fx.quality, nx = order[(order.indexOf(cur) + 1) % order.length];
+  fx.trial = null; fx.hold = false; const order = ['auto', 'high', 'medium', 'low'], cur = fx.auto ? 'auto' : fx.quality, nx = order[(order.indexOf(cur) + 1) % order.length];
   store.set('drone-bureau-qualite', nx);
   if (nx === 'auto') setQuality(LITE ? 'low' : window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false); else setQuality(nx, true);
 }
 /* Drop one quality level when the frame rate stays low: fluid flight matters more than effects. */
 function watchFrameRate(rawDt) {
-  if (!fx.auto || fx.quality === 'low' || rawDt > 1.5 || document.visibilityState !== 'visible') return;      // a very long gap is a tab switch, not a slow frame
+  if (!fx.auto || rawDt > 1.5 || document.visibilityState !== 'visible' || game.state !== 'play') return;      // a very long gap is a tab switch, not a slow frame; only flight is judged
   fx.acc += rawDt; fx.frames++;
   if (fx.frames < 90 && fx.acc < 4) return;
-  const avg = fx.acc / fx.frames; fx.acc = 0; fx.frames = 0;
-  if (avg > 1 / 36) { setQuality(fx.quality === 'high' ? 'medium' : 'low', false); toast('Qualité réduite pour garder un vol fluide'); }
+  const avg = fx.acc / fx.frames, t = fx.trial; fx.acc = 0; fx.frames = 0;
+  if (t) {                                                                  // a lower quality is on trial: it stays only if it bought some speed (where the processor sets the pace it buys none)
+    if (t.skip-- > 0) return; fx.trial = null;
+    if (avg > t.avg * 0.87) { setQuality(t.from, false); fx.hold = true; return; }
+    toast('Qualité réduite pour garder un vol fluide');
+  }
+  if (fx.hold || fx.quality === 'low') return;
+  if (avg > 1 / 36) { fx.trial = { from: fx.quality, avg, skip: 1 }; setQuality(fx.quality === 'high' ? 'medium' : 'low', false); }
 }
 function renderFrame(dt, now) {
   const u = fx.lens.uniforms, playing = game.state === 'play', fpv = playing && viewOf() === 'fpv' && drone.state !== 'held', sp = drone.vel.length(), pursuit = playing && (isPlane() || isCar()) && !fpv;

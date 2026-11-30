@@ -242,7 +242,8 @@ function setAmbiance(id, announce) {
 function nextAmbiance(announce) { if (!settings.weather) { if (announce) toast('Ambiances désactivées (menu)'); return; } setAmbiance(AMB_ORDER[(AMB_ORDER.indexOf(amb.id) + 1) % AMB_ORDER.length], announce); }
 /* With the weather option on, the hour and the weather are drawn at random: on entering a level, and again for each new flight. */
 function rollAmbiance() {
-  if (!settings.weather) return 'base'; if (AMB_ORDER.includes(settings.ambChoice)) return settings.ambChoice;
+  if (!settings.weather) return 'base'; if (amb.once) { const k = amb.once; amb.once = null; return k; }                    // the sky asked by a link, for the first flight only
+  if (AMB_ORDER.includes(settings.ambChoice)) return settings.ambChoice;
   let tot = 0; for (const k of AMB_ORDER) if (k !== amb.id) tot += AMB_ODDS[k]; let r = Math.random() * tot;
   for (const k of AMB_ORDER) if (k !== amb.id && (r -= AMB_ODDS[k]) <= 0) return k; return 'doree';
 }

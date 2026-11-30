@@ -17,6 +17,7 @@ async def main():
             await page.route('**/*', handler); await page.goto('http://site.test/index.html' + (sys.argv[1] if len(sys.argv) > 1 else '')); await page.wait_for_timeout(2500)
             await page.evaluate("document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })"); await page.wait_for_timeout(1200)
             await page.screenshot(path=f'/home/claude/landing/shot-{name}-top.png'); await page.screenshot(path=f'/home/claude/landing/shot-{name}-full.png', full_page=True)
+            await page.fill('#rue-q', 'parad'); await page.wait_for_timeout(900); await page.locator('#rue').scroll_into_view_if_needed(); await page.screenshot(path=f'/home/claude/landing/shot-{name}-rue.png'); print('  results', await page.evaluate("[...document.querySelectorAll('#rue-res a')].map((a) => a.textContent + ' -> ' + a.getAttribute('href'))"))
             print(name, 'height', await page.evaluate('document.documentElement.scrollHeight'), 'overflow-x', await page.evaluate('document.documentElement.scrollWidth > innerWidth'), 'fonts', await page.evaluate("[document.fonts.check('900 40px \"Big Shoulders Display\"'), document.fonts.check('400 16px Barlow')]"), logs[:5]); await ctx.close()
         await b.close()
 asyncio.run(main())

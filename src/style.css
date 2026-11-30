@@ -288,3 +288,30 @@ label.btn{position:relative;cursor:pointer}
 .sm-zoom button:hover{border-color:var(--gate)}
 #sm-info{font-family:"Share Tech Mono",monospace;font-size:12px;color:var(--gate);min-height:1.2em}
 .place-btns button:disabled{opacity:.45;cursor:default}
+
+/* ---- street search on the start map */
+.sm-find{position:absolute;left:14px;top:max(14px,env(safe-area-inset-top));width:min(360px,calc(100% - 86px));z-index:2}
+.sm-find[hidden]{display:none}
+#sm-q{width:100%;height:44px;padding:0 12px;border-radius:4px;border:1px solid var(--line);background:rgba(11,14,18,.92);color:var(--paper);font:500 16px Barlow,sans-serif}
+#sm-q:focus{outline:2px solid var(--gate);outline-offset:1px}
+#sm-res{list-style:none;margin:6px 0 0;padding:0;max-height:min(46vh,340px);overflow:auto;border-radius:4px;background:rgba(11,14,18,.94)}
+#sm-res:empty{display:none}
+#sm-res button{display:flex;gap:10px;justify-content:space-between;align-items:baseline;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid rgba(43,69,88,.7);padding:10px 12px;color:var(--paper);font:500 15px Barlow,sans-serif}
+#sm-res li:last-child button{border-bottom:0}
+#sm-res button small{font-family:var(--font-osd);font-size:11px;color:var(--muted);white-space:nowrap}
+#sm-res button:hover,#sm-res button:focus-visible{background:rgba(255,122,26,.16);outline:0}
+#sm-res .none{padding:10px 12px;color:var(--muted);font-size:14px}
+/* ---- a level being fetched */
+#loading{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:24px;background:linear-gradient(180deg,rgba(12,24,34,.90),rgba(12,24,34,.97))}
+#loading[hidden]{display:none}
+.ld-box{width:min(520px,100%);display:grid;gap:10px}
+.ld-t{margin:0;font-family:var(--font-display);font-weight:800;font-size:clamp(34px,7vw,52px);line-height:1;text-transform:uppercase;letter-spacing:.02em;color:var(--paper)}
+.ld-bar{height:6px;border-radius:3px;background:var(--ink-2);border:1px solid var(--line);overflow:hidden}
+.ld-bar i{display:block;height:100%;width:0;background:var(--gate);transition:width .2s linear}
+.ld-bar.busy i{width:35%!important;animation:ld-run 1.2s ease-in-out infinite alternate}
+@keyframes ld-run{from{transform:translateX(-20%)}to{transform:translateX(210%)}}
+@media (prefers-reduced-motion:reduce){.ld-bar.busy i{animation:none;width:100%!important;opacity:.5}}
+.ld-s{margin:0;font-family:var(--font-osd);font-size:13px;color:var(--gate);min-height:1.3em}
+.ld-h{margin:14px 0 0;font-size:14px;color:var(--muted)}
+#ld-keys{max-height:38vh;overflow:hidden}
+a.link{text-decoration:none}
