@@ -2765,15 +2765,18 @@ function buildCity(D, opt = {}) {
 
   // ---- ground: the terrain model at 1 m carrying the photo
   { const gs = LITE && n >= 1600 ? 4 : 2, m = Math.floor(n / gs), pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = new Uint32Array((m - 1) * (m - 1) * 6); let k = 0;      // light build of a large level: a 6 m mesh instead of 3 m
-    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const x = c === 0 ? -hg : c === m - 1 ? hg : -hg + (c + 0.5) * cg * gs, z = r === 0 ? -hg : r === m - 1 ? hg : -hg + (r + 0.5) * cg * gs, i = r * m + c; pos[i * 3] = x;      // the last rows reach the edge of the frame: a neighbouring district starts there
+    // a district of a larger level keeps its ground inside its rectangles of real data (its neighbours cover the rest): rows next to an edge are moved onto it
+    const trim = Hd.district ? [Hd.box, ...(Hd.boxes || [])].filter(Boolean) : null, step = cg * gs, snap = (v, es) => { for (const e of es) if (Math.abs(v - e) <= step * 0.5001) return e; return v; };
+    const ex = trim ? trim.flatMap((b) => [b[0], b[2]]) : [], ez = trim ? trim.flatMap((b) => [b[1], b[3]]) : [], inData = (x, z) => !trim || trim.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]);
+    for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const x = c === 0 ? -hg : c === m - 1 ? hg : snap(-hg + (c + 0.5) * cg * gs, ex), z = r === 0 ? -hg : r === m - 1 ? hg : snap(-hg + (r + 0.5) * cg * gs, ez), i = r * m + c; pos[i * 3] = x;      // the last rows reach the edge of the frame: a neighbouring district starts there
       pos[i * 3 + 1] = groundAt(x, z); pos[i * 3 + 2] = z; uv[i * 2] = uvOf(x); uv[i * 2 + 1] = uvOf(z); }
-    for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c; idx[k++] = a; idx[k++] = a + m; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + m; idx[k++] = a + m + 1; }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+    for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c; if (trim && !inData((pos[a * 3] + pos[(a + 1) * 3]) / 2, (pos[a * 3 + 2] + pos[(a + m) * 3 + 2]) / 2)) continue; idx[k++] = a; idx[k++] = a + m; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + m; idx[k++] = a + m + 1; }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(trim ? idx.slice(0, k) : idx, 1)); geo.computeVertexNormals();
     const tar = surfaceMaterial('beton', 0x8f8f8f, 2 * hg * S, 2 * hg * S);                // fine grain under the photo, which is only 5 cm per texel at this scale
     const mat = new THREE.MeshStandardMaterial({ map: D.ortho, normalMap: tar.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.93, metalness: 0 });
     if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
     const cs4 = gs === 4 ? 2 : 4, ci = []; for (let r = 0; r + cs4 < m; r += cs4) for (let c = 0; c + cs4 < m; c += cs4) { const a = r * m + c; ci.push(a, a + cs4 * m, a + cs4, a + cs4, a + cs4 * m, a + cs4 * m + cs4); }
-    const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(new THREE.BufferAttribute(new Uint32Array(ci), 1));
+    const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(trim ? geo.index : new THREE.BufferAttribute(new Uint32Array(ci), 1));
     const coarse = addTiled(G, far, mat, false, true, TILES, hg, false); addLod(G, addTiled(G, geo, mat, false, true, TILES, hg, false), coarse, TILES, hg, LODD); }
 
   // ---- walls
@@ -5193,8 +5196,9 @@ function buildTour(M, g, K) {                                                // 
    first district; the others are placed with `city.off`, as the scanned office places Marseille under its window. */
 // off: where the district's own origin stands in the axes of the first one (game units); box: its rectangle there, known before its pack is fetched.
 // South district: frame centre 1000 m east and 2526 m south of the first one, half 876 m.
-const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }, { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' }] };
-const dist = { list: null, cur: 0, t: 0, near: 600 };                        // near: metres from a border at which the neighbour is fetched and built
+const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }, { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' },
+  { id: 'global-c1', off: [-531.25, 125], box: [-650, -37.5, -412.5, 287.5], name: 'Catalans · Pharo' }, { id: 'global-c2', off: [-531.25, 450], box: [-650, 287.5, -412.5, 612.5], name: 'Corniche · Vallon des Auffes' }] };
+const dist = { list: null, cur: 0, t: 0, near: 600, far: 1700 };             // far: beyond it a neighbour that is not the first district is let go (built again on the way back)                        // near: metres from a border at which the neighbour is fetched and built
 const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea'];
 function cityState() { const s = { toSun: city.toSun.clone(), off: city.off.clone(), night: amb.night.slice(), gulls: amb.gulls, skyMat: amb.sky, street: streetView.ix }; for (const k of CITY_KEYS) s[k] = city[k]; return s; }
 function citySet(s) { for (const k of CITY_KEYS) city[k] = s[k]; city.toSun.copy(s.toSun); city.off.copy(s.off); amb.night.length = 0; amb.night.push(...s.night); amb.gulls = s.gulls; amb.sky = s.skyMat; streetView.ix = s.street; streetView.cur = -1; }
@@ -5216,13 +5220,15 @@ function districtWalls() {
 /* the far relief of the active district is left out over its own square and over the square of every neighbour on show */
 function districtFar() {
   const F = city.far; if (!F) return; const { mesh, m, cc, hg } = F, pos = mesh.geometry.attributes.position.array, idx = [], o = city.off;
-  const holes = dist.list ? dist.list.filter((d, i) => i !== dist.cur && d.state).map((d) => { const h = d.state.data.head, g = h.half / h.S; return [d.off[0] - o.x - g, d.off[1] - o.z - g, d.off[0] - o.x + g, d.off[1] - o.z + g]; }) : [];
+  // what a district draws itself: its whole square for a level's first district (its margins carry the context photo), its rectangles of real data for the others
+  const drawn = (H, ox, oz) => { const g = H.half / H.S; return (H.district ? [H.box, ...(H.boxes || [])].filter(Boolean) : [[-g, -g, g, g]]).map((b) => [b[0] + ox, b[1] + oz, b[2] + ox, b[3] + oz]); };
+  const holes = dist.list ? dist.list.flatMap((d, i) => i !== dist.cur && d.state ? drawn(d.state.data.head, d.off[0] - o.x, d.off[1] - o.z) : []) : [], own = city.data.head.district ? drawn(city.data.head, 0, 0) : null;
   for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) {
-    const a = r * m + c, x0 = pos[a * 3], z0 = pos[a * 3 + 2], xm = x0 + cc / 2, zm = z0 + cc / 2;
-    if (Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0), Math.abs(z0 + cc)) <= hg || holes.some((h) => xm > h[0] && xm < h[2] && zm > h[1] && zm < h[3])) continue;
+    const a = r * m + c, x0 = pos[a * 3], z0 = pos[a * 3 + 2], xm = x0 + cc / 2, zm = z0 + cc / 2, inR = (h) => xm > h[0] && xm < h[2] && zm > h[1] && zm < h[3];
+    if ((own ? own.some(inR) : Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0), Math.abs(z0 + cc)) <= hg) || holes.some(inR)) continue;
     idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
   }
-  mesh.geometry.setIndex(idx);
+  mesh.geometry.setIndex(idx); mesh.geometry.computeVertexNormals();        // cells that were left out when the relief was built have no normals yet: unlit, they would poison the bloom
 }
 function districtAmb(P) { if (dist.list) for (const d of dist.list) if (d.state) for (const n of d.state.night) n.mat[n.key] = lerp(n.day, n.night, P.night); }
 function districtsEnter(which) {
@@ -5233,9 +5239,13 @@ function districtsEnter(which) {
 function districtsLeave() {
   const L = dist.list; if (!L) return;
   if (dist.cur !== 0 && L[0].state) districtSwap(0, true);                 // the level is left from its first district, the one a later visit starts in
-  for (const d of L) if (d.state) { const g = d.state.group, shared = new Set([...Object.values(city.mat || {}), d.state.skyMat]);
-    g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((mt) => { if (!shared.has(mt)) mt.dispose(); }); }); scene.remove(g); d.state = null; }
+  for (const d of L) districtDrop(d);
   dist.list = null;
+}
+function districtDrop(d) {
+  if (!d.state) return; const g = d.state.group, shared = new Set([...Object.values(city.mat || {}), d.state.skyMat]);
+  g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach((mt) => { if (!shared.has(mt)) { for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap', 'alphaMap']) if (mt[k] && mt[k].userData && mt[k].userData.own) mt[k].dispose(); mt.dispose(); } }); });
+  scene.remove(g); d.state = null; d.told = false;
 }
 /* the neighbour is built as if it were the city, then set aside: the city of the moment is put back as it was */
 function districtBuild(i) {
@@ -5257,8 +5267,10 @@ function districtUpdate(dt) {
   if (!inside(dist.cur, -0.25)) { const j = L.findIndex((d, i) => i !== dist.cur && inside(i, 0)); if (j >= 0) districtSwap(j); }
   if ((dist.t -= dt) > 0) return; dist.t = 0.3;
   L.forEach((d, i) => {
-    if (i === dist.cur || d.state || d.failed) return;
-    const gap = Math.min(...districtRects(d, i).map((r) => Math.hypot(Math.max(r[0] - p.x, 0, p.x - r[2]), Math.max(r[1] - p.z, 0, p.z - r[3])))) * S; if (gap > dist.near) return;
+    if (i === dist.cur || d.failed) return;
+    const gap = Math.min(...districtRects(d, i).map((r) => Math.hypot(Math.max(r[0] - p.x, 0, p.x - r[2]), Math.max(r[1] - p.z, 0, p.z - r[3])))) * S;
+    if (d.state) { if (i !== 0 && gap > dist.far) { districtDrop(d); districtWalls(); districtFar(); } return; }
+    if (gap > dist.near) return;
     if (!d.data) { if (!d.loading) { d.loading = true; loadCityData(d.id, false).then((D) => { d.data = D; d.loading = false; }).catch((e) => { console.error(e); d.failed = true; d.loading = false; }); } return; }
     if (!d.told) { d.told = true; toast('Quartier ' + d.name + '…'); dist.t = 0.05; return; }                  // the word first, the frame after it pays for the build
     districtBuild(i);
@@ -5269,7 +5281,7 @@ function districtUpdate(dt) {
    Model in metres, +X along the pitch. The roof is a ring between the opening over the pitch and the outer rim: high over the two
    long stands, low over the ends (heights read on the LiDAR). By day the stands are empty; when night falls the lights are on,
    the stands are full, twenty-two players run after a ball and the crowd can be heard from the avenue. */
-const velo = { g: null, state: { night: 0 }, players: null, P: [], ball: null, t: 0, snd: null, R: 190, tmp: null, M: null };
+const velo = { g: null, state: { night: 0 }, players: null, P: [], ball: null, t: 0, snd: null, R: 190, tmp: null, M: null, hk: null };
 function veloTex(w, h, draw, rep) { const c = newCanvas(w, h), x = c.getContext('2d'); draw(x, w, h); const t = toTex(c, true, !!rep); t.anisotropy = ANISO; return t; }
 function buildVelodrome(M, g, K) {
   const { std, mk, capsule } = K, ai = M.ain, bi = M.bin, ao = M.aout, bo = M.bout, N = 96, TAU = Math.PI * 2;
@@ -5318,6 +5330,19 @@ function buildVelodrome(M, g, K) {
   for (let tm = 0; tm < 2; tm++) form.forEach(([fx, fz], i) => { const sgn = tm ? -1 : 1; velo.P.push({ hx: sgn * fx * pl, hz: sgn * fz * pw, x: sgn * fx * pl, z: sgn * fz * pw, keep: i === 0, k: 0.25 + Math.random() * 0.3 }); pl2.setColorAt(velo.P.length - 1, col.set(i === 0 ? (tm ? 0xe8d21c : 0x22aa55) : tm ? 0x14213d : 0xf4f6f8)); });
   velo.P.push({ hx: 0, hz: 6, x: 0, z: 6, ref: true, k: 0.6 }); pl2.setColorAt(22, col.set(0x111111)); pl2.instanceColor.needsUpdate = true; pl2.frustumCulled = false; g.add(pl2); velo.players = pl2;
   velo.ball = mk(g, new THREE.SphereGeometry(0.22, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.4 }), 0, 0.3, 0); velo.g = g; velo.M = M; velo.t = 0;
+  // no match on: street hockey on the wide pavement at the foot of the great stairs (boulevard Michelet side): four a side on skates, two small goals, an orange ball
+  velo.hk = null;
+  if (M.hockey) { const [hx, hz, hy] = M.hockey, H = new THREE.Group(); H.position.set(hx, hy, hz); g.add(H); const L = 26, Wd = 12, red = std(0xc8322a, 0.6), net = std(0xe9e9e4, 0.9);
+    for (const sx of [-1, 1]) { const gx = sx * (L / 2 - 0.6); for (const [w, h, d, x, y, z] of [[0.07, 1.2, 0.07, gx, 0.6, -0.92], [0.07, 1.2, 0.07, gx, 0.6, 0.92], [0.07, 0.07, 1.9, gx, 1.2, 0], [0.5, 0.05, 1.9, gx + sx * 0.28, 0.03, 0]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), red); m.position.set(x, y, z); m.castShadow = true; H.add(m); }
+      const nt = new THREE.Mesh(new THREE.PlaneGeometry(1.84, 1.25), net); nt.position.set(gx + sx * 0.5, 0.56, 0); nt.rotation.set(0, Math.PI / 2, sx * 0.42, 'YXZ'); nt.material.side = THREE.DoubleSide; H.add(nt); }
+    const bodyG = new THREE.BoxGeometry(0.48, 1.55, 0.34); bodyG.translate(0, 0.9, 0); const headG = new THREE.SphereGeometry(0.17, 8, 6); headG.translate(0, 1.85, 0); const stickG = new THREE.BoxGeometry(0.05, 0.05, 1.35); stickG.rotateX(0.62); stickG.translate(0.3, 0.55, 0.62);
+    const mkI = (geo, mat) => { const m = new THREE.InstancedMesh(geo, mat, 8); m.frustumCulled = false; m.castShadow = true; H.add(m); return m; };
+    const bodies = mkI(bodyG, new THREE.MeshStandardMaterial({ roughness: 0.8 })), heads = mkI(headG, new THREE.MeshStandardMaterial({ roughness: 0.5 })), sticks = mkI(stickG, std(0x2a2623, 0.7)), c3 = new THREE.Color(), P = [];
+    for (let tm = 0; tm < 2; tm++) for (let i = 0; i < 4; i++) { const sgn = tm ? -1 : 1, hx0 = sgn * (i === 0 ? -L / 2 + 1.6 : -L * 0.12 * i + 1), hz0 = i === 0 ? 0 : (i - 2) * 3.4; P.push({ hx: hx0, hz: hz0, x: hx0, z: hz0, vx: 0, vz: 0, yaw: 0, keep: i === 0, k: 0.45 + 0.18 * i });
+      bodies.setColorAt(P.length - 1, c3.set(tm ? 0x1d2430 : 0xf2b21a)); heads.setColorAt(P.length - 1, c3.set(i === 0 ? 0xd8d8d8 : tm ? 0xc23a2e : 0x2f6fb5)); }
+    bodies.instanceColor.needsUpdate = heads.instanceColor.needsUpdate = true;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), new THREE.MeshStandardMaterial({ color: 0xff6a1a, emissive: 0xff5a10, emissiveIntensity: 0.35 })); H.add(ball);
+    velo.hk = { H, L, Wd, P, bodies, heads, sticks, ball, bx: 0, bz: 0, bvx: 6, bvz: 2, next: 0, m4: new THREE.Matrix4() }; }
   // solid: the stands and what is over them, as a ring of upright slabs; the bowl itself is open from above
   for (let i = 0; i < 28; i++) { const t0 = i / 28 * TAU, t1 = (i + 1) / 28 * TAU, s = Math.sin((t0 + t1) / 2), am = (ai + ao) / 2 + 6, bm = (bi + bo) / 2 + 6;
     capsule(M, am * Math.cos(t0), bm * Math.sin(t0), am * Math.cos(t1), bm * Math.sin(t1), -1, Math.max(hin(s), hout(s)) + 5, (Math.min(ao - ai, bo - bi)) / 2 - 2);
@@ -5330,6 +5355,14 @@ function updateVelodrome(dt) {
     V.ball.position.set(bx, 0.3 + Math.abs(Math.sin(t * 1.7)) * 0.9, bz);
     V.P.forEach((p, i) => { const tx = p.keep ? p.hx : p.hx + (bx - p.hx) * p.k, tz = p.keep ? clamp(bz, -3.6, 3.6) : p.hz + (bz - p.hz) * p.k, dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1, sp = Math.min(l, 6.5 * dt); p.x += dx / l * sp; p.z += dz / l * sp; m4.makeRotationY(Math.atan2(dx, dz)); m4.setPosition(p.x, 0.12, p.z); V.players.setMatrixAt(i, m4); });
     V.players.instanceMatrix.needsUpdate = true; }
+  const K = V.hk; if (K) { K.H.visible = !on;
+    if (!on && d < 330) { const hl = K.L / 2 - 1, hw = K.Wd / 2 - 0.6; K.next -= dt;
+      if (K.next <= 0) { K.next = 0.7 + Math.random() * 1.3; const tx = (Math.random() * 2 - 1) * hl, tz = (Math.random() * 2 - 1) * hw, l = Math.hypot(tx - K.bx, tz - K.bz) || 1, sp = 7 + Math.random() * 6; K.bvx = (tx - K.bx) / l * sp; K.bvz = (tz - K.bz) / l * sp; }      // a pass, or a shot
+      K.bx += K.bvx * dt; K.bz += K.bvz * dt; if (Math.abs(K.bx) > hl) { K.bx = Math.sign(K.bx) * hl; K.bvx *= -0.7; } if (Math.abs(K.bz) > hw) { K.bz = Math.sign(K.bz) * hw; K.bvz *= -0.7; } const dmp = Math.exp(-0.5 * dt); K.bvx *= dmp; K.bvz *= dmp; K.ball.position.set(K.bx, 0.11, K.bz);
+      K.P.forEach((p, i) => { const tx = p.keep ? p.hx : p.hx + (K.bx - p.hx) * p.k, tz = p.keep ? clamp(K.bz, -0.8, 0.8) : p.hz + (K.bz - p.hz) * p.k, dx = tx - p.x, dz = tz - p.z, l = Math.hypot(dx, dz) || 1, want = Math.min(7.5, l * 2.2), a = 1 - Math.exp(-2.4 * dt);
+        p.vx += (dx / l * want - p.vx) * a; p.vz += (dz / l * want - p.vz) * a; p.x += p.vx * dt; p.z += p.vz * dt; if (Math.hypot(p.vx, p.vz) > 0.4) p.yaw = Math.atan2(p.vx, p.vz);                    // skates: they glide into their turns
+        K.m4.makeRotationY(p.yaw); K.m4.setPosition(p.x, 0.07, p.z); K.bodies.setMatrixAt(i, K.m4); K.heads.setMatrixAt(i, K.m4); K.sticks.setMatrixAt(i, K.m4); });
+      K.bodies.instanceMatrix.needsUpdate = K.heads.instanceMatrix.needsUpdate = K.sticks.instanceMatrix.needsUpdate = true; } }
   if (A && audio.noiseBuf && !V.snd && on && d < V.R) { const src = A.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true; const bp = A.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.5; const lp = A.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; const gn = A.createGain(); gn.gain.value = 0; src.connect(bp); bp.connect(lp); lp.connect(gn); gn.connect(audio.master || A.destination); src.start(); V.snd = { src, gn, bp }; }
   if (V.snd) { const k = on ? clamp(1 - d / V.R, 0, 1) : 0, swell = 0.75 + 0.25 * Math.sin(performance.now() * 0.0007) + 0.2 * Math.max(0, Math.sin(performance.now() * 0.00023)) ** 6; V.snd.gn.gain.setTargetAtTime(playing ? 0.22 * k * k * swell : 0, A.currentTime, 0.2); V.snd.bp.frequency.setTargetAtTime(480 + 160 * swell, A.currentTime, 0.4); }
 }
@@ -5629,7 +5662,7 @@ async function recentsAdd(file) {
 }
 function syncLevelUi() {
   const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
-  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB, MUCEM, Prado et Vélodrome'));
+  sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB, MUCEM, Corniche, Prado et Vélodrome'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
