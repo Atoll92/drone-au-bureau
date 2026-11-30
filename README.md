@@ -36,3 +36,16 @@ La **trottinette** (`src/14-trott.js`, conduite dans `driveCar`) remplace l'anci
 Tout tient dans `index.html` ; three.js et le moteur de splats Spark sont chargés depuis jsDelivr. Pour ajouter un niveau, déposer un fichier `.spz` dans `levels/` et l'ajouter à `levels/index.json`.
 
 Données cartographiques : © IGN, Licence Ouverte Etalab 2.0.
+
+## Sources et construction
+
+Le jeu est une seule page, `play.html`, assemblée à partir des sources de ce dépôt :
+
+- `src/` : le code (JavaScript, `style.css`, `body.html`), découpé par sujet et concaténé dans l'ordre donné par `build.py` ;
+- `data/marseille.pack` : le petit niveau Marseille, embarqué dans la page ;
+- `levels/` : les niveaux chargés à la demande (paquets `city.pack`, pages de façades, cartes, musiques) ;
+- `index.html` et `landing/` : la page d'accueil.
+
+Pour reconstruire la page du jeu : `python3 build.py --release --out play.html` (sans `--release`, la page expose `window.__game` pour les tests). `play.html?prof=1` affiche dans `window.__prof` le temps passé par étape d'une image.
+
+`tools/` garde l'outillage tel qu'il a servi, avec les chemins de l'atelier d'origine (`/home/claude/…`) : `tools/pipeline/` (des données IGN, OpenStreetMap et Panoramax aux paquets de niveau : `pano_tools/` commun, puis un dossier de scripts par extension de la carte), `tools/tests/` (scénarios Playwright) et `tools/landing/` (captures de la page d'accueil). Les données brutes téléchargées n'y sont pas : elles se retéléchargent avec les scripts `jobs/`.

@@ -1,0 +1,151 @@
+<canvas id="view" aria-label="Vue 3D du bureau"></canvas>
+<div id="screenflash"></div><div id="reticle" hidden></div><div id="lockbox" hidden></div><div id="hitmark"></div>
+<p id="nogl" hidden>Ce jeu a besoin de WebGL 2, que ce navigateur ne fournit pas ici. Essayez avec une version récente de Chrome, Edge, Firefox ou Safari, accélération matérielle activée.</p>
+<canvas id="static" width="160" height="90" aria-hidden="true"></canvas>
+
+<div id="osd" hidden>
+  <div class="corner tl">
+    <div id="osd-time">00:00.00</div>
+    <div class="osd-row" id="osd-gates">Porte <b>0</b>/7</div>
+    <div id="pips" aria-hidden="true"></div>
+  </div>
+  <div class="corner tr">
+    <div class="osd-btns">
+      <button type="button" id="btn-cam" title="Changer de vue (C)">Vue FPV</button>
+      <button type="button" id="btn-mode" title="Changer de mode (M)">Assisté</button>
+      <button type="button" id="btn-snd" title="Couper ou remettre le son (N)">Son</button>
+      <button type="button" id="btn-menu" title="Menu (Échap)">Menu</button>
+    </div>
+  </div>
+  <div class="corner bl">
+    <div class="osd-row" id="osd-dog">Chien · dort</div>
+    <div class="osd-row" id="osd-targets" hidden>Cibles 0/4</div>
+    <div class="osd-row" id="osd-street" hidden></div>
+  </div>
+  <div class="corner br">
+    <div class="osd-row" id="osd-mode">Assisté</div>
+    <div class="osd-row" id="osd-alt">Alt 0.0 m</div>
+    <div class="osd-row" id="osd-spd">Vit 0.0 m/s</div>
+  </div>
+  <div id="reticle"><div id="horizon"></div><div class="dot"></div></div>
+  <div id="arrow" class="ptr" hidden><i></i><span id="arrow-d"></span></div>
+  <div id="dogarrow" class="ptr dog" hidden><i></i><span></span></div>
+  <div id="aimring" class="aimmark" hidden><i></i></div>
+  <div id="nosemark" class="aimmark" hidden><i></i></div>
+  <div id="stall" hidden>Décrochage</div>
+  <div id="sticks" hidden><div class="sb"><i id="sb-l"></i><span>Gaz · lacet</span></div><b id="sb-thr">0 %</b><div class="sb"><i id="sb-r"></i><span>Tangage · roulis</span></div></div>
+  <div id="style" hidden><span>Style</span> <b id="style-pts">0</b> <i id="style-combo"></i><small id="style-what"></small></div>
+  <div id="wh" hidden><span id="wh-name">Wheelie</span><div class="wh-bar"><i id="wh-zone"></i><i class="wh-end"></i><i id="wh-needle"></i></div><b id="wh-pts">0</b></div>
+  <div id="turbo" hidden data-tier="0"><strong><b id="kmh">0</b> km/h</strong><span id="turbo-tag">Turbo</span><div class="bar"><i id="turbo-fill"></i></div><em><b></b><b></b><b></b></em></div>
+  <div id="liv" hidden><div class="liv-h"><b id="liv-money">0,00 €</b><span id="liv-n"></span><span id="liv-rec"></span></div><div class="liv-o"><span id="liv-step"></span><b id="liv-name"></b><small id="liv-sub"></small></div><div class="liv-bar"><i id="liv-fill"></i></div></div>
+  <div id="banner"></div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<div id="replay" hidden>
+  <div class="rp-tag"><b>Replay</b><span id="rp-cam">Cam 1 · Ouverture</span></div>
+  <div class="rp-bar">
+    <button type="button" id="rp-play" title="Pause ou lecture (Espace)">Pause</button>
+    <button type="button" id="rp-speed" title="Vitesse de lecture (V)">Vitesse 1×</button>
+    <div id="rp-line" title="Cliquez pour aller à un moment du vol (flèches gauche et droite : 3 s)"><i id="rp-fill"></i></div>
+    <span id="rp-time">0:00 / 0:00</span>
+    <button type="button" id="rp-exit" title="Quitter le replay (Échap)">Quitter</button>
+  </div>
+</div>
+
+<div id="touch" hidden>
+  <div class="stick l" id="stick-l"><span>Gaz · rotation</span><i></i></div>
+  <div class="stick r" id="stick-r"><span>Avancer · glisser</span><i></i></div>
+</div>
+
+
+
+<section id="place" hidden aria-label="Placement d'un scan">
+  <canvas id="place-map"></canvas>
+  <div class="place-bar">
+    <p><b>Posez le scan orange sur le niveau.</b> Glisser : déplacer · Q / D : tourner (Maj : fin) · flèches : ajuster · molette : zoom · Maj + glisser : déplacer la vue</p>
+    <p id="place-info"></p>
+    <div class="place-btns"><button type="button" id="pl-l90">Tourner −90°</button><button type="button" id="pl-r90">Tourner +90°</button><button type="button" id="pl-cancel">Annuler</button><button type="button" id="pl-ok" class="primary">Valider</button></div>
+  </div>
+</section>
+<section id="startmap" hidden aria-label="Choisir le point de départ" role="dialog" aria-modal="true">
+  <canvas id="sm-canvas" aria-label="Carte du niveau"></canvas>
+  <div class="sm-zoom"><button type="button" id="sm-in" aria-label="Zoomer">+</button><button type="button" id="sm-out" aria-label="Dézoomer">−</button></div>
+  <div class="place-bar">
+    <p><b>D'où partir ?</b> Touchez la carte : le départ se cale sur la rue la plus proche. Glisser : déplacer la carte · molette, pincement ou + / − : zoom.</p>
+    <p id="sm-info" role="status"></p>
+    <div class="place-btns"><button type="button" id="sm-cancel">Annuler</button><button type="button" id="sm-home">Départ d'origine</button><button type="button" id="sm-ok" class="primary" disabled>Partir d'ici</button></div>
+  </div>
+</section>
+<section id="menu" aria-label="Menu">
+  <p class="kicker" id="kicker">Prototype · niveau « Bureau test »</p>
+  <h1><svg class="mark" viewBox="0 0 64 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><ellipse cx="12" cy="9" rx="10" ry="3.2"/><ellipse cx="52" cy="9" rx="10" ry="3.2"/><path d="M12 12v5h40v-5M24 17l4 7h8l4-7"/></g></svg>Drone <em>au</em> bureau</h1>
+  <p class="lede" id="lede">Sept portes à passer dans l'ordre, le plus vite possible. Le chien dort près du canapé et se réveille de temps en temps : au-dessus de 1,5&nbsp;m, vous êtes hors de portée.</p>
+
+  <div id="result" hidden><em id="res-medal"></em><strong id="res-time"></strong><span id="res-detail"></span></div>
+  <p id="medals" class="medals"></p>
+
+  <label class="level" for="level-select"><span>Niveau</span>
+    <select id="level-select" aria-label="Niveau"></select>
+  </label>
+
+  <div class="seg" role="group" aria-label="Façon de jouer" id="play-seg">
+    <button type="button" id="play-libre" aria-pressed="true"><b>Libre</b><span>Sans portes ni chrono, où vous voulez</span></button>
+    <button type="button" id="play-course" aria-pressed="false"><b>Course</b><span>Les portes dans l'ordre, au chrono</span></button>
+  </div>
+  <button type="button" class="pick" id="btn-start" hidden title="Ouvre la carte du niveau : touchez l'endroit d'où partir"><span id="start-label">Départ : point d'origine</span><em>Choisir sur la carte</em></button>
+
+  <div class="seg" role="group" aria-label="Engin">
+    <button type="button" id="craft-quad" aria-pressed="true"><b>Drone</b><span>Cinewhoop</span></button>
+    <button type="button" id="craft-plane" aria-pressed="false"><b>Avion</b><span>13 cm, vol lent</span></button>
+    <button type="button" id="craft-car" aria-pressed="false"><b>Trottinette</b><span>Électrique, dérapages et turbo</span></button>
+  </div>
+
+  <div class="seg" role="group" aria-label="Mode de pilotage" id="mode-seg">
+    <button type="button" id="mode-assist" aria-pressed="true"><b>Assisté</b><span>Clavier, freine seul</span></button>
+    <button type="button" id="mode-mouse" aria-pressed="false"><b>Souris</b><span>Va où vous regardez</span></button>
+    <button type="button" id="mode-manual" aria-pressed="false"><b>Manuel</b><span>Gaz directs</span></button>
+  </div>
+
+  <div class="seg" role="group" aria-label="Pilotage de l'avion" id="plane-seg" hidden>
+    <button type="button" id="plane-keys" aria-pressed="true"><b>Clavier</b><span>Flèches, Z/S, Q/D : il se stabilise seul</span></button>
+    <button type="button" id="plane-mouse" aria-pressed="false"><b>Souris</b><span>Viser, l'avion suit</span></button>
+  </div>
+  <button type="button" class="toggle" id="btn-inv" aria-pressed="false" hidden>Flèche haut : l'avion pique (comme un manche)</button>
+
+  <div class="actions">
+    <button type="button" class="btn primary" id="btn-play">Décoller</button>
+    <button type="button" class="btn" id="btn-restart" hidden>Recommencer</button>
+    <button type="button" class="btn" id="btn-replay" hidden>Revoir le vol</button>
+    <label class="btn" for="scan-file">Charger un scan<input type="file" id="scan-file" accept=".spz,.ply,.splat,.ksplat,.sog"></label>
+    <label class="btn" for="add-file" id="add-label" hidden>Ajouter un scan au niveau<input type="file" id="add-file" accept=".spz,.ply,.splat,.ksplat,.sog"></label>
+  </div>
+  <p id="scan-status" role="status"></p>
+  <textarea id="place-out" readonly hidden rows="3" aria-label="Placement des scans ajoutés, à copier"></textarea>
+  <p id="credits" class="credits" hidden>Données cartographiques : © IGN — LiDAR HD, BD ORTHO et BD TOPO, Licence Ouverte 2.0. Voirie et arbres : © les contributeurs d'OpenStreetMap (ODbL). Adresses : Base Adresse Nationale (Licence Ouverte 2.0). Façades : photos Panoramax (Région Sud – Immergis, Ville de Marseille, Geovelo), Licence Ouverte 2.0. Musique : sur le toit de la Friche, Mad Rey, « Double Jeu » ; autour du feu de la Plaine, Casual Gabberz / Paul Seul, « Amoureuse » (Von Bikräv remix).</p>
+  <div id="scanbar" hidden>
+    <button type="button" id="sc-flip" title="Change l'orientation du scan">Retourner</button>
+    <button type="button" id="sc-up" title="Remonte le sol de 3 cm">Sol +</button>
+    <button type="button" id="sc-down" title="Descend le sol de 3 cm">Sol −</button>
+    <button type="button" id="sc-small" title="Réduit le scan de 10 %">Taille −</button>
+    <button type="button" id="sc-big" title="Agrandit le scan de 10 %">Taille +</button>
+    <button type="button" id="sc-floor" title="Change la surface du sol">Sol : ombres</button>
+    <button type="button" id="sc-exit" title="Revient à la pièce de test">Bureau test</button>
+  </div>
+
+  <button type="button" class="toggle" id="btn-dog" aria-pressed="false">Chien : il se réveille et vous chasse</button>
+  <button type="button" class="toggle" id="btn-combat" aria-pressed="false">Combat : désactivé</button>
+  <button type="button" class="toggle" id="btn-liv" aria-pressed="false" hidden title="Expérimental : un service de cinq minutes, des commandes à prendre devant de vrais restaurants et à livrer à de vraies adresses, en drone ou en trottinette">Livraison (expérimental) : désactivée</button>
+  <label class="level" for="amb-select" id="amb-row" hidden title="L'heure et la météo du vol. Aléatoire : un autre ciel à chaque vol (L en jeu pour en changer). Désactivée : ni brume ni météo, le rendu le plus léger"><span>Ambiance</span>
+    <select id="amb-select" aria-label="Ambiance"></select>
+  </label>
+  <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
+  <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
+
+  <dl class="keys" id="keys"></dl>
+
+  <button type="button" class="link" id="btn-quality" title="Change la qualité d'image">Qualité : auto</button>
+
+  <p class="note"><b>Scan expérimental.</b> Fichier .spz ou .ply exporté de Scaniverse ou d'un autre outil de Gaussian Splatting. Il reste sur votre appareil. Les collisions, le sol et les portes sont calculés automatiquement.</p>
+</section>
