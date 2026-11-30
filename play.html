@@ -6389,13 +6389,17 @@ function tick(h) {
   if (drone.state === 'fly' && (game.safeT -= h) <= 0 && (isCar() ? drone.grounded : true) && !pointBlocked(drone.pos.x, drone.pos.y, drone.pos.z)) { game.safeT = 1.5; game.safe.copy(drone.pos); game.safeYaw = drone.yaw; game.hasSafe = true; }
   if (game.running) game.time += h;
 }
+/* ?prof=1 : where the time of a frame goes (window.__prof.t, milliseconds summed by stage; n frames), and a handle on the scene to try things live */
+const PROF = /[?&]prof=1/.test(location.search) ? (window.__prof = { n: 0, t: {}, calls: 0, tris: 0, renderer, scene, city, camera, world, fx, dist, amb }) : null;
+const pf = PROF ? (k, f) => { const a = performance.now(); f(); PROF.t[k] = (PROF.t[k] || 0) + performance.now() - a; } : (k, f) => f();
 function frame(now) {
+  if (PROF) { PROF.n++; renderer.info.autoReset = false; PROF.calls = renderer.info.render.calls; PROF.tris = renderer.info.render.triangles; renderer.info.reset(); }
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
-  watchFrameRate(raw); updateCannonFx(dt); animateKiosque(dt); updateFacadeLod(dt); updateStreetOsd(dt); trottFx(dt); updateAmbiance(dt, now); updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateDeliveryHud(dt); districtUpdate(dt); updateTiers(dt); updateVelodrome(dt); updateConcert(dt);
+  watchFrameRate(raw); pf('fx', () => { updateCannonFx(dt); animateKiosque(dt); trottFx(dt); }); pf('facadeLod', () => updateFacadeLod(dt)); pf('streetOsd', () => updateStreetOsd(dt)); pf('ambiance', () => updateAmbiance(dt, now)); pf('places', () => { updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateVelodrome(dt); updateConcert(dt); }); pf('delivery', () => updateDeliveryHud(dt)); pf('districts', () => { districtUpdate(dt); updateTiers(dt); });
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1) * (liv.slowT > 0 ? 0.3 : 1); let n = 0;
-    while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; }
+    pf('physics', () => { while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; } });
     if (n === 14) acc = 0;
     const loud = viewOf() === 'fpv' ? 1 : clamp(1.6 / (0.6 + camPos.distanceTo(drone.pos)), 0.25, 1), fly = drone.state === 'fly';
     if (isCar()) setMotorSound(fly ? 0.1 + 0.2 * drone.vel.length() / (CAR.VMAX * carK() / 3.5) + 0.1 * Math.abs(input.throttle) + (drone.turbo ? 0.25 : drone.miniT > 0 ? 0.12 : 0) : 0, fly ? loud * 0.55 : 0, true);
@@ -6409,13 +6413,13 @@ function frame(now) {
     else if (isPlane()) setMotorSound(fly ? 0.12 + 0.6 * drone.throttle + 0.04 * drone.vel.length() : 0, fly ? loud * 0.8 : 0, true, rate);
     else setMotorSound(fly ? clamp(drone.thrust / (G * 2.2), 0, 1) : 0, fly ? loud : 0, false, rate);
   }
-  animateDog(dt); syncDroneMesh(dt); animateGates(dt, now);
+  pf('craft', () => { animateDog(dt); syncDroneMesh(dt); animateGates(dt, now); });
   droneBlob.position.set(drone.pos.x, 0.014, drone.pos.z);
-  if (world.city) { const c = game.state === 'play' || game.state === 'replay' || game.state === 'paused' ? drone.pos : world.spawn.pos; citySun(c.x, c.y, c.z); }
-  updateCamera(dt); updateHud(dt);
+  pf('sun', () => { if (world.city) { const c = game.state === 'play' || game.state === 'replay' || game.state === 'paused' ? drone.pos : world.spawn.pos; citySun(c.x, c.y, c.z); } });
+  pf('camera', () => updateCamera(dt)); pf('hud', () => updateHud(dt));
   // in FPV the camera sits inside the airframe: stop drawing it but keep its shadow
   ghostDrone(((game.state === 'play' || game.state === 'paused') && viewOf() === 'fpv' && drone.state !== 'held') || (game.state === 'replay' && rp.onboard));
-  renderFrame(dt, now);
+  pf('render', () => renderFrame(dt, now));
   requestAnimationFrame(frame);
 }
 function ghostDrone(on) {
