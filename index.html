@@ -287,6 +287,22 @@ label.btn{position:relative;cursor:pointer}
 #wh #wh-needle{position:absolute;top:-5px;width:4px;height:20px;margin-left:-2px;background:#fff;border-radius:2px;box-shadow:0 0 0 1px #000}
 #wh b{font-size:19px;font-weight:400;color:#ffd23a;min-width:3.2em;text-align:left}
 #wh[data-zone="1"] b{color:#7dff9b}
+
+/* the start picker: the level's aerial photo, full screen, as the scan placement map */
+.pick{align-self:stretch;text-align:left;background:var(--ink-2);border:1px solid var(--line);border-radius:4px;padding:9px 12px 9px 36px;position:relative;font-size:15px;line-height:1.25}
+.pick::before{content:"";position:absolute;left:12px;top:50%;width:12px;height:12px;margin-top:-9px;border-radius:50% 50% 50% 0;background:var(--gate);transform:rotate(-45deg)}
+.pick{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.pick em{font-style:normal;white-space:nowrap;font-family:var(--font-osd);font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--gate)}
+.pick:hover{border-color:var(--gate)} .pick[hidden]{display:none}
+.btn:disabled{opacity:.5;cursor:progress}
+#startmap{position:fixed;inset:0;z-index:40;background:#0b0e12}
+#startmap[hidden]{display:none}
+#sm-canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.sm-zoom{position:absolute;right:14px;top:max(14px,env(safe-area-inset-top));display:grid;gap:6px}
+.sm-zoom button{width:44px;height:44px;border-radius:4px;border:1px solid var(--line);background:rgba(11,14,18,.86);color:var(--paper);font-size:24px;line-height:1}
+.sm-zoom button:hover{border-color:var(--gate)}
+#sm-info{font-family:"Share Tech Mono",monospace;font-size:12px;color:var(--gate);min-height:1.2em}
+.place-btns button:disabled{opacity:.45;cursor:default}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}
@@ -364,6 +380,15 @@ label.btn{position:relative;cursor:pointer}
     <div class="place-btns"><button type="button" id="pl-l90">Tourner −90°</button><button type="button" id="pl-r90">Tourner +90°</button><button type="button" id="pl-cancel">Annuler</button><button type="button" id="pl-ok" class="primary">Valider</button></div>
   </div>
 </section>
+<section id="startmap" hidden aria-label="Choisir le point de départ" role="dialog" aria-modal="true">
+  <canvas id="sm-canvas" aria-label="Carte du niveau"></canvas>
+  <div class="sm-zoom"><button type="button" id="sm-in" aria-label="Zoomer">+</button><button type="button" id="sm-out" aria-label="Dézoomer">−</button></div>
+  <div class="place-bar">
+    <p><b>D'où partir ?</b> Touchez la carte : le départ se cale sur la rue la plus proche. Glisser : déplacer la carte · molette, pincement ou + / − : zoom.</p>
+    <p id="sm-info" role="status"></p>
+    <div class="place-btns"><button type="button" id="sm-cancel">Annuler</button><button type="button" id="sm-home">Départ d'origine</button><button type="button" id="sm-ok" class="primary" disabled>Partir d'ici</button></div>
+  </div>
+</section>
 <section id="menu" aria-label="Menu">
   <p class="kicker" id="kicker">Prototype · niveau « Bureau test »</p>
   <h1><svg class="mark" viewBox="0 0 64 28" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.4"><ellipse cx="12" cy="9" rx="10" ry="3.2"/><ellipse cx="52" cy="9" rx="10" ry="3.2"/><path d="M12 12v5h40v-5M24 17l4 7h8l4-7"/></g></svg>Drone <em>au</em> bureau</h1>
@@ -375,6 +400,12 @@ label.btn{position:relative;cursor:pointer}
   <label class="level" for="level-select"><span>Niveau</span>
     <select id="level-select" aria-label="Niveau"></select>
   </label>
+
+  <div class="seg" role="group" aria-label="Façon de jouer" id="play-seg">
+    <button type="button" id="play-libre" aria-pressed="true"><b>Libre</b><span>Sans portes ni chrono, où vous voulez</span></button>
+    <button type="button" id="play-course" aria-pressed="false"><b>Course</b><span>Les portes dans l'ordre, au chrono</span></button>
+  </div>
+  <button type="button" class="pick" id="btn-start" hidden title="Ouvre la carte du niveau : touchez l'endroit d'où partir"><span id="start-label">Départ : point d'origine</span><em>Choisir sur la carte</em></button>
 
   <div class="seg" role="group" aria-label="Engin">
     <button type="button" id="craft-quad" aria-pressed="true"><b>Drone</b><span>Cinewhoop</span></button>
@@ -519,6 +550,7 @@ const LEVEL_BUREAU = {
 };
 
 /* ------------------------------------------------------------------ world state */
+const NO_GATES = Object.freeze([]), freeRoam = () => settings.play !== 'course';
 const world = {
   name: '', isScan: false, city: false, cityId: '', monde: false, groundAt: null, surfAt: null,
   group: new THREE.Group(),       // visuals of the hand-built room
@@ -526,7 +558,8 @@ const world = {
   vox: null,                      // occupancy grid built from a scan
   bounds: { min: new V3(), max: new V3() },
   nav: null,
-  gates: [], gateGroup: new THREE.Group(),
+  gateList: [], gateGroup: new THREE.Group(),       // the course of the level; world.gates is what the game plays with: nothing in free roam
+  get gates() { return freeRoam() ? NO_GATES : this.gateList; },
   spawn: { pos: new V3(), yaw: 0 }, bed: new V3(),
 };
 scene.add(world.group, world.gateGroup);
@@ -539,7 +572,7 @@ function disposeTree(root) {
 }
 function clearWorld() {
   disposeTree(world.group); disposeTree(world.gateGroup);
-  world.colliders.length = 0; world.gates.length = 0; world.vox = null; world.nav = null;
+  world.colliders.length = 0; world.gateList.length = 0; world.vox = null; world.nav = null;
 }
 
 /* ------------------------------------------------------------------ procedural PBR surfaces
@@ -1186,7 +1219,7 @@ function captureRoomEnv() {
 /* ------------------------------------------------------------------ gates: LED hoops hung from the ceiling or set on a stand */
 const GATE_LED = { next: [0xff6410, 7], later: [0xdfe9ff, 1.3], done: [0x44ff96, 1.2] };
 function setGates(list) {
-  disposeTree(world.gateGroup); world.gates.length = 0;
+  disposeTree(world.gateGroup); world.gateList.length = 0;
   const H = world.bounds.max.y, body = flat(0x17191c, 0.5, 0.3), wire = flat(0x202326, 0.6, 0.5);
   for (const g of list) {
     const grp = new THREE.Group(); grp.position.fromArray(g.pos); grp.rotation.y = g.yaw; world.gateGroup.add(grp);
@@ -1205,7 +1238,7 @@ function setGates(list) {
       const len = Math.max(0.02, up - g.r); add(new THREE.CylinderGeometry(0.012, 0.012, len, 8), body, 0, -g.r - len / 2, 0);
       add(new THREE.CylinderGeometry(0.17, 0.19, 0.016, 24), body, 0, -up + 0.008, 0);
     }
-    world.gates.push({ pos: new V3().fromArray(g.pos), n: new V3(Math.sin(g.yaw), 0, Math.cos(g.yaw)), r: g.r, yaw: g.yaw, led, flash: 0, base: 0.5 });
+    world.gateList.push({ pos: new V3().fromArray(g.pos), n: new V3(Math.sin(g.yaw), 0, Math.cos(g.yaw)), r: g.r, yaw: g.yaw, led, flash: 0, base: 0.5 });
   }
 }
 function paintGates(next) {
@@ -1226,7 +1259,7 @@ const store = {
 const savedCraft = store.get('drone-bureau-engin');
 const settings = {
   craft: savedCraft === 'plane' || savedCraft === 'car' ? savedCraft : 'quad', mode: 'assist', planeMode: store.get('drone-bureau-avion') === 'mouse' ? 'mouse' : 'keys',
-  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', delivery: store.get('drone-bureau-livraison-on') === 'oui', muted: false, volume: (() => { const v = parseFloat(store.get('drone-bureau-volume')); return v >= 0 && v <= 1 ? v : 0.8; })(), dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui', streetNames: store.get('drone-bureau-rues') !== 'non',
+  planeUpClimbs: store.get('drone-bureau-avion-haut') === 'monte', cam: 'fpv', camPlane: 'chase', camCar: 'chase', delivery: store.get('drone-bureau-livraison-on') === 'oui', play: store.get('drone-bureau-jeu') === 'course' ? 'course' : 'libre', muted: false, volume: (() => { const v = parseFloat(store.get('drone-bureau-volume')); return v >= 0 && v <= 1 ? v : 0.8; })(), dogAsleep: store.get('drone-bureau-chien') === 'dort', combat: store.get('drone-bureau-combat') === 'oui', streetNames: store.get('drone-bureau-rues') !== 'non',
 };
 const isPlane = () => settings.craft === 'plane', isCar = () => settings.craft === 'car';
 const viewOf = () => (isPlane() ? settings.camPlane : isCar() ? settings.camCar : settings.cam);
@@ -1253,7 +1286,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyB' && isCar() && game.state === 'play') sfx.bell();
   else if (e.code === 'KeyL' && world.city && game.state === 'play') nextAmbiance(true);
   else if (e.code === 'KeyK' && game.state === 'play' && livOn()) { livReset(); toast('Nouveau service : cinq minutes'); }
-  else if (e.code === 'KeyR' && game.state === 'play') respawnDrone();
+  else if (e.code === 'KeyR' && game.state === 'play') respawnDrone(true);
   else if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') openMenu('pause'); else if (game.state === 'paused') resumeGame(); }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -1314,7 +1347,7 @@ function readInput(dt) {
       const b = gp.buttons.map((x) => x.pressed), hit = (i) => b[i] && !padPrev[i];
       // Cross confirms, Circle goes back, Square resets to the last gate, Triangle changes the view, Options pauses
       if (game.state === 'play') {
-        if (hit(2)) respawnDrone();
+        if (hit(2)) respawnDrone(true);
         if (hit(3)) toggleCam();
         if (hit(9)) openMenu('pause');
       } else if (game.state === 'paused') { if (hit(9) || hit(1) || hit(0)) resumeGame(); }
@@ -1581,8 +1614,9 @@ function crashDrone() {
   drone.spin.set(rand(-12, 12), rand(-6, 6), rand(-12, 12));
   sfx.crash(); flashStatic(0.9); showBanner('Crash', isPlane() ? 'Avion au tapis' : 'Signal perdu', 1.4);
 }
-function respawnDrone() {
+function respawnDrone(asked) {                // asked: the pilot's own key (back to the start in free roam); otherwise after a crash
   if (livOn() && liv.hasSafe) { placeDrone(isCar() ? _v.set(liv.safe.x, world.groundAt(liv.safe.x, liv.safe.z), liv.safe.z) : liv.safe, liv.safeYaw, isCar()); game.prev.copy(drone.pos); return; }     // on a delivery: back where the craft last was whole, not at the start
+  if (!asked && !world.gates.length && game.hasSafe) { placeDrone(isCar() ? _v.set(game.safe.x, world.groundAt(game.safe.x, game.safe.z), game.safe.z) : game.safe, game.safeYaw, isCar()); game.prev.copy(drone.pos); return; }     // free roam: a crash puts the craft back where it last was whole, not kilometres away at the start
   const cp = game.next > 0 && world.gates[game.next - 1], nx = world.gates[game.next];
   if (cp) placeDrone(isCar() ? _v.set(cp.pos.x, 0, cp.pos.z) : cp.pos, nx ? Math.atan2(-(nx.pos.x - cp.pos.x), -(nx.pos.z - cp.pos.z)) : drone.yaw, isCar());
   else placeDrone(world.spawn.pos, world.spawn.yaw, true);
@@ -3136,11 +3170,11 @@ async function enterCity(which = 'marseille') {
   const list = isCar() ? world.courses.ground : world.courses.air; setGates(list);
   world.spawn.yaw = Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1]));
   amb.envAt = null; amb.id = rollAmbiance(); amb.played = false; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
-  districtsEnter(which);
+  districtsEnter(which); departHome();
 }
 function leaveCity() {
   if (!world.city) return;
-  districtsLeave();
+  departLeave(); districtsLeave();
   if (world.monde) mondeSkinClear();
   world.city = false; world.monde = false; world.groundAt = null; world.surfAt = null; city.group.visible = false; dog.root.visible = true; air.group.visible = true;
   scene.fog = null; camera.far = 120; camera.updateProjectionMatrix(); ambianceOff();
@@ -3272,7 +3306,7 @@ function applyPlacement() {
   place.on = false; place.piece = null; $('place').hidden = true;
   rebuildScan(); resetRun(); openMenu('menu');
   const out = $('place-out'); out.hidden = false; out.value = JSON.stringify({ base: scan.name, pieces: place.pieces.map((q) => ({ name: q.name, yawDeg: q.yawDeg, tx: q.tx, tz: q.tz, matrix: q.L.elements.map((e) => +e.toFixed(5)) })) });
-  scanStatus(`${place.pieces.length} scan${place.pieces.length > 1 ? 's' : ''} ajouté${place.pieces.length > 1 ? 's' : ''} au niveau, ${world.gates.length} portes placées. Le placement est écrit dans le cadre ci-dessous.`);
+  scanStatus(`${place.pieces.length} scan${place.pieces.length > 1 ? 's' : ''} ajouté${place.pieces.length > 1 ? 's' : ''} au niveau, ${world.gateList.length} portes placées. Le placement est écrit dans le cadre ci-dessous.`);
 }
 { // interaction
   const cv = $('place-map');
@@ -4964,7 +4998,7 @@ const livMult = () => 1 + 0.05 * Math.min(5, liv.streak);
 function livFare(o, t, dmg) { const late = t / o.par, tip = o.tipMax * clamp((1.6 - late) / 0.6, 0, 1) * Math.max(0, 1 - 0.34 * dmg), express = late <= 0.75 && !dmg ? 1.5 : 0; return { tip, express, total: (o.base + tip + express) * livMult(), late }; }
 function livReset() {
   livPrepare(); Object.assign(liv, { state: 'off', order: null, clock: LIV.SHIFT, started: false, last: false, over: false, earned: 0, n: 0, streak: 0, hold: 0, t: 0, dmg: 0, hasSafe: false, lastFrom: null, sig: '', shot: null, fireWas: true, longest: 0, slowT: 0 }); if (liv.fly) liv.fly.visible = false; if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; }
-  livZone(null); if (liv.pkg) liv.pkg.visible = false; world.gateGroup.visible = !livOn(); liv.best = livRecords()[livRecKey()] || 0;
+  livZone(null); if (liv.pkg) liv.pkg.visible = false; world.gateGroup.visible = !livOn() && !freeRoam(); liv.best = livRecords()[livRecKey()] || 0;
   if (livOn()) livNewOrder();
 }
 function livEnd() {
@@ -5263,6 +5297,18 @@ function districtSwap(j, quiet) {
   citySet(B.state); districtGhost(B.state, false); B.data = B.state.data; B.state = null; dist.cur = j; applyAmbiance(false); districtFar();
   if (!quiet) toast(B.name);
 }
+/* straight to a district, wherever the craft is (a start picked on the map): fetched and built if need be, then made the active one */
+async function districtGoto(j) {
+  const L = dist.list; if (!L || j === dist.cur || !L[j]) return; const d = L[j];
+  if (!d.state) {
+    while (d.loading) await new Promise((r) => setTimeout(r, 120));
+    if (!d.data) { d.loading = true; d.failed = false; try { d.data = await loadCityData(d.id, false); } finally { d.loading = false; } }
+    if (dist.list !== L) return;                                           // the level was left meanwhile
+    if (!d.state && j !== dist.cur) { d.failed = false; d.told = true; districtBuild(j); }
+    if (!d.state) { if (j === dist.cur) return; throw new Error('quartier ' + d.name + ' indisponible'); }
+  }
+  if (j !== dist.cur) districtSwap(j, true);
+}
 function districtUpdate(dt) {
   const L = dist.list; if (!L || !world.city || world.monde || !city.col) return;
   const p = drone.pos, S = city.col.S, inside = (i, pad) => (i === dist.cur || L[i].state) && districtRects(L[i], i).some((r) => p.x > r[0] + pad && p.x < r[2] - pad && p.z > r[1] + pad && p.z < r[3] - pad);
@@ -5394,6 +5440,125 @@ function buildDavid(M, g, K) {
   capsule(M, -0.3, 0, 0.3, 0, 0, ped + h, 1.9);
 }
 
+/* ------------------------------------------------------------------ the start: in free roam the player says where the flight begins
+   A full-screen map of the level (its aerial photo, levels/maps/<level>.webp) on which a tap picks the place. The start is set on the
+   nearest street (or the nearest free, dry ground), in whichever district it falls: that district is fetched and made the active one
+   before take-off. The choice is kept per level. A course always starts at the level's own start. */
+const MAPS = { global: { src: 'levels/maps/global.webp', box: [-650, -412.5, 437.5, 1075] }, bb: { src: 'levels/maps/bb.webp' }, marseille: { src: 'levels/maps/marseille.webp' } };
+const depart = { at: null, want: null, label: '', busy: false, token: 0, home: new V3(), homeYaw: 0, img: null, imgFor: '', imgFail: false, pick: null, view: { x: 0, z: 0, k: 1 }, ptr: new Map(), moved: false, pinch: 0, open: false };
+const departKey = () => 'drone-bureau-depart-' + world.cityId;
+function departSaved() { try { const p = JSON.parse(store.get(departKey()) || 'null'); return p && Number.isFinite(p.x) && Number.isFinite(p.z) ? { x: p.x, z: p.z } : null; } catch { return null; } }
+const departOk = () => world.city && !world.monde && !!MAPS[world.cityId] && !!city.data;
+/* the rectangles one can play in (level axes, game units): every district of the level, built or not */
+function departRects() {
+  if (dist.list) return dist.list.flatMap((d, i) => districtRects(d, i));
+  const H = city.data.head, g = H.half / H.S; return [H.box || [-g, -g, g, g], ...(H.boxes || (H.box2 ? [H.box2] : []))];
+}
+function departBox() { const m = MAPS[world.cityId]; if (m && m.box) return m.box; const H = (dist.list ? dist.list[0].data || city.data : city.data).head, g = H.half / H.S; return [-g, -g, g, g]; }
+const departIn = (x, z, pad = 3) => departRects().some((r) => x > r[0] + pad && x < r[2] - pad && z > r[1] + pad && z < r[3] - pad);
+function departHome() { depart.home.copy(world.spawn.pos); depart.homeYaw = world.spawn.yaw; depart.at = null; depart.want = null; depart.label = ''; depart.token++; depart.busy = false; }
+function departLeave() { depart.token++; depart.busy = false; depart.at = null; depart.want = null; if (depart.open) departClose(); }
+/* Where to put the craft down near (x, z), in the active district: on the nearest street within 80 m, facing along it; failing that the nearest
+   ground that is dry and free of walls within 240 m. Null when there is none (open sea). */
+function departSpot(x, z) {
+  const H = city.data.head, S = H.S, o = city.off, sea = (0.4 - H.alt0) / S + o.y, R = departRects();
+  const free = (px, pz) => { if (!R.some((r) => px > r[0] + 2 && px < r[2] - 2 && pz > r[1] + 2 && pz < r[3] - 2)) return false; const g = world.groundAt(px, pz); return g > sea && !pointBlocked(px, g + 0.4, pz) && !pointBlocked(px, g + 1.2, pz); };
+  let best = (80 / S) ** 2, hit = null; const lx = x - o.x, lz = z - o.z;
+  for (const r of H.roads || []) for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; if (l2 < 1e-6) continue;
+    const t = clamp(((lx - a[0]) * dx + (lz - a[1]) * dz) / l2, 0, 1), px = a[0] + dx * t, pz = a[1] + dz * t, d2 = (px - lx) ** 2 + (pz - lz) ** 2;
+    if (d2 < best && free(px + o.x, pz + o.z)) { best = d2; hit = { x: px + o.x, z: pz + o.z, yaw: Math.atan2(-dx, -dz) }; }
+  }
+  if (hit) return hit;
+  for (let r = 0; r <= 240 / S; r += 0.75) { const n = r ? Math.ceil(r * 6) : 1; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (free(px, pz)) return { x: px, z: pz, yaw: 0 }; } }
+  return null;
+}
+/* Make pt (level axes) the start of the flight, or the level's own start when pt is null. The craft is set down there and the menu shows the place. */
+async function departApply(pt) {
+  if (!departOk()) return false;
+  const id = world.cityId, tk = ++depart.token, live = () => tk === depart.token && world.city && world.cityId === id; let L = dist.list, missed = false; depart.busy = true; depart.want = pt; departUi();
+  try {
+    let j = 0; if (pt && L) { j = L.findIndex((d, i) => districtRects(d, i).some((r) => pt.x > r[0] + 3 && pt.x < r[2] - 3 && pt.z > r[1] + 3 && pt.z < r[3] - 3)); if (j < 0) { pt = null; j = 0; missed = true; } }
+    if (pt && !L && !departIn(pt.x, pt.z)) { pt = null; missed = true; }
+    if (L && j !== dist.cur) { scanStatus('Chargement du quartier ' + L[j].name + '…'); await districtGoto(j); if (!live()) return false; }
+    const s = pt && departSpot(pt.x, pt.z);
+    if (pt && !s) { missed = true; if (L && dist.cur !== 0) { await districtGoto(0); if (!live()) return false; } }
+    if (s) { world.spawn.pos.set(s.x, world.groundAt(s.x, s.z), s.z); world.spawn.yaw = s.yaw; depart.at = { x: s.x, z: s.z }; const o = city.off, st = streetAt(s.x - o.x, s.z - o.z); depart.label = [st, L ? L[dist.cur].name : ''].filter(Boolean).join(' · '); }
+    else { world.spawn.pos.copy(depart.home); world.spawn.yaw = depart.homeYaw; depart.at = null; depart.label = ''; }
+    scanStatus(missed ? "Pas de sol ferme près du point choisi : départ au point d'origine." : ''); if (missed) store.set(departKey(), '');
+    if (game.state !== 'play' && game.state !== 'replay') { resetRun(); game.orbit = 0; }
+    return !missed;
+  } catch (e) { console.error(e); if (live()) scanStatus(`Le départ choisi n'a pas pu être chargé (${e.message}).`); return false; }
+  finally { if (tk === depart.token) { depart.busy = false; departUi(); } }
+}
+/* after a level opens, or the way of playing changes: the saved start in free roam, the level's own on a course */
+function departSync() {
+  if (!departOk()) { departUi(); return; }
+  const want = freeRoam() ? departSaved() : null;
+  if (!want && !depart.at && (!dist.list || dist.cur === 0)) { departUi(); return; }
+  return departApply(want);
+}
+function departUi() {
+  const b = $('btn-start'), ok = departOk() && freeRoam() && game.menuKind !== 'pause'; b.hidden = !ok;
+  $('start-label').textContent = depart.busy ? 'Départ : chargement du quartier…' : depart.at ? 'Départ : ' + (depart.label || 'point choisi') : "Départ : point d'origine";
+  $('btn-play').disabled = depart.busy;
+}
+
+/* ---- the map */
+function departFit() { const cv = $('sm-canvas'), B = departBox(), w = cv.clientWidth, h = Math.max(120, cv.clientHeight - 120); depart.fit = Math.min(w / (B[2] - B[0]), h / (B[3] - B[1])) * 0.96; return depart.fit; }
+function departClampView() { const V = depart.view, B = departBox(); V.k = clamp(V.k, depart.fit * 0.85, Math.max(depart.fit * 2, 6)); V.x = clamp(V.x, B[0], B[2]); V.z = clamp(V.z, B[1], B[3]); }
+function departOpen() {
+  if (!departOk() || depart.busy) return; const id = world.cityId, m = MAPS[id]; depart.open = true; $('startmap').hidden = false;
+  const B = departBox(), V = depart.view; departFit(); V.k = depart.fit; V.x = (B[0] + B[2]) / 2; V.z = (B[1] + B[3]) / 2 + 60 / V.k;
+  depart.pick = depart.at ? { ...depart.at } : null; departInfo();
+  if (depart.imgFor !== id) { depart.img = null; depart.imgFor = id; depart.imgFail = false; const im = new Image(); im.onload = () => { if (depart.imgFor === id) { depart.img = im; departDraw(); } }; im.onerror = () => { if (depart.imgFor === id) { depart.imgFail = true; departDraw(); } }; im.src = m.src; }
+  departDraw(); $('sm-ok').focus?.();
+}
+function departClose() { depart.open = false; depart.ptr.clear(); $('startmap').hidden = true; $('btn-start').focus?.(); }
+function departInfo(note) {
+  const p = depart.pick, L = dist.list; let t = note || '';
+  if (!t && p) { const d = L && L.find((q, i) => districtRects(q, i).some((r) => p.x > r[0] && p.x < r[2] && p.z > r[1] && p.z < r[3])); t = (d ? d.name + ' · ' : '') + 'point choisi : « Partir d\'ici » pour valider'; }
+  $('sm-info').textContent = t || "Départ actuel : point d'origine (anneau blanc)"; $('sm-ok').disabled = !p;
+}
+function departDraw() {
+  if (!depart.open) return; const cv = $('sm-canvas'), dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'), V = depart.view, B = departBox(), X = (x) => (x - V.x) * V.k + w / 2, Z = (z) => (z - V.z) * V.k + h / 2, R = departRects();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0b0e12'; g.fillRect(0, 0, w, h);
+  if (depart.img) { g.imageSmoothingQuality = 'high'; g.drawImage(depart.img, X(B[0]), Z(B[1]), (B[2] - B[0]) * V.k, (B[3] - B[1]) * V.k); }
+  else { g.fillStyle = '#16242f'; g.fillRect(X(B[0]), Z(B[1]), (B[2] - B[0]) * V.k, (B[3] - B[1]) * V.k); g.fillStyle = '#9fb2bf'; g.font = '14px Barlow, sans-serif'; g.textAlign = 'center'; g.fillText(depart.imgFail ? 'Photo de la carte indisponible : les zones jouables restent cliquables' : 'Chargement de la carte…', w / 2, 40); }
+  g.beginPath(); g.rect(0, 0, w, h); for (const r of R) g.rect(X(r[0]), Z(r[1]), (r[2] - r[0]) * V.k, (r[3] - r[1]) * V.k); g.fillStyle = 'rgba(8,14,20,.66)'; g.fill('evenodd');       // what cannot be played is dimmed
+  if (dist.list) {                                                                                                                           // the districts: a thin frame and their names
+    g.lineWidth = 1; g.strokeStyle = 'rgba(243,239,228,.5)'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 13px Barlow, sans-serif';
+    dist.list.forEach((d, i) => { const rs = districtRects(d, i); for (const r of rs) g.strokeRect(X(r[0]) + 0.5, Z(r[1]) + 0.5, (r[2] - r[0]) * V.k, (r[3] - r[1]) * V.k);
+      const r = rs[0], cw = (r[2] - r[0]) * V.k, words = d.name.split(' · '), fits = words.every((s) => g.measureText(s).width < cw - 8); if (!fits) return;
+      words.forEach((s, k) => { const y = Z((r[1] + r[3]) / 2) + (k - (words.length - 1) / 2) * 16; g.lineWidth = 3; g.strokeStyle = 'rgba(8,14,20,.75)'; g.strokeText(s, X((r[0] + r[2]) / 2), y); g.fillStyle = '#f3efe4'; g.fillText(s, X((r[0] + r[2]) / 2), y); }); g.lineWidth = 1; g.strokeStyle = 'rgba(243,239,228,.5)'; });
+  } else { g.lineWidth = 1; g.strokeStyle = 'rgba(243,239,228,.5)'; for (const r of R) g.strokeRect(X(r[0]) + 0.5, Z(r[1]) + 0.5, (r[2] - r[0]) * V.k, (r[3] - r[1]) * V.k); }
+  const hx = X(depart.home.x), hz = Z(depart.home.z); g.lineWidth = 2.5; g.strokeStyle = '#0b0e12'; g.beginPath(); g.arc(hx, hz, 8, 0, 6.2832); g.stroke(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.beginPath(); g.arc(hx, hz, 7, 0, 6.2832); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(hx, hz, 2, 0, 6.2832); g.fill();
+  const p = depart.pick; if (p) { const px = X(p.x), pz = Z(p.z); g.fillStyle = '#ff7a1a'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(px, pz); g.bezierCurveTo(px - 14, pz - 16, px - 10, pz - 32, px, pz - 32); g.bezierCurveTo(px + 10, pz - 32, px + 14, pz - 16, px, pz); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(px, pz - 21, 4, 0, 6.2832); g.fill(); }
+}
+function departZoom(f, cx, cy) { const cv = $('sm-canvas'), V = depart.view, w = cv.clientWidth, h = cv.clientHeight, ax = cx === undefined ? w / 2 : cx, ay = cy === undefined ? h / 2 : cy, wx = V.x + (ax - w / 2) / V.k, wz = V.z + (ay - h / 2) / V.k; V.k *= f; departClampView(); V.x = wx - (ax - w / 2) / V.k; V.z = wz - (ay - h / 2) / V.k; departClampView(); departDraw(); }
+{
+  const cv = $('sm-canvas'), P = depart.ptr, at = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }, spread = () => { const [a, b] = [...P.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  cv.addEventListener('pointerdown', (e) => { cv.setPointerCapture?.(e.pointerId); const p = at(e); P.set(e.pointerId, [p[0], p[1], p[0], p[1]]); if (P.size === 1) depart.moved = false; else { depart.moved = true; depart.pinch = spread(); } });
+  cv.addEventListener('pointermove', (e) => { const q = P.get(e.pointerId); if (!q) return; const p = at(e), dx = p[0] - q[0], dy = p[1] - q[1]; q[0] = p[0]; q[1] = p[1];
+    if (P.size === 1) { if (!depart.moved && Math.hypot(p[0] - q[2], p[1] - q[3]) < 7) return; depart.moved = true; depart.view.x -= dx / depart.view.k; depart.view.z -= dy / depart.view.k; departClampView(); departDraw(); }
+    else if (P.size === 2) { const s = spread(), [a, b] = [...P.values()]; if (depart.pinch > 0 && s > 0) departZoom(s / depart.pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); depart.pinch = s; } });
+  const up = (e) => { const q = P.get(e.pointerId); if (!q) return; P.delete(e.pointerId); if (e.type === 'pointercancel' || depart.moved || P.size) return;
+    const V = depart.view, x = V.x + (q[0] - cv.clientWidth / 2) / V.k, z = V.z + (q[1] - cv.clientHeight / 2) / V.k;
+    if (departIn(x, z)) { depart.pick = { x, z }; departInfo(); } else departInfo('Hors de la zone jouable : choisissez un point dans la partie claire de la carte');
+    departDraw(); };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); const p = at(e); departZoom(Math.exp(-e.deltaY * 0.0015), p[0], p[1]); }, { passive: false });
+  $('sm-in').addEventListener('click', () => departZoom(1.5)); $('sm-out').addEventListener('click', () => departZoom(1 / 1.5));
+  $('sm-cancel').addEventListener('click', departClose);
+  $('sm-home').addEventListener('click', () => { store.set(departKey(), ''); departClose(); departApply(null); });
+  $('sm-ok').addEventListener('click', () => { const p = depart.pick; if (!p) return; store.set(departKey(), JSON.stringify({ x: +p.x.toFixed(2), z: +p.z.toFixed(2) })); departClose(); departApply(p); });
+  $('startmap').addEventListener('keydown', (e) => { if (e.code === 'Escape') { e.stopPropagation(); departClose(); } });
+  $('btn-start').addEventListener('click', departOpen);
+  window.addEventListener('resize', () => { if (depart.open) { departFit(); departClampView(); departDraw(); } });
+}
+
 /* ------------------------------------------------------------------ scanned levels (experimental)
    A Gaussian-splat file is loaded with Spark, then the level is derived from it:
    floor height, a voxel collision grid, the dog's floor map, a start point and the gates. */
@@ -5440,10 +5605,10 @@ async function loadScanFile(file, remember = true, monde = false) {
     scan.orient = /\.spz$/i.test(file.name) ? 0 : bestOrientation();        // SPZ files are Y-up by specification
     scene.add(mesh);
     rebuildScan();
-    scanStatus(`${file.name} : ${total.toLocaleString('fr-FR')} points, ${world.gates.length} portes placées.`);
+    scanStatus(`${file.name} : ${total.toLocaleString('fr-FR')} points, ${world.gateList.length} portes placées.`);
     if (monde) { syncLevelUi(); resetRun(); openMenu('menu'); return; }
     $('kicker').textContent = `Prototype · scan « ${file.name} »`; if (remember) recentsAdd(file); else syncLevelUi();
-    $('lede').textContent = world.gates.length ? `${world.gates.length} portes ont été placées dans l'espace libre du scan. Le chien dort quelque part au sol.` : "Pas assez d'espace libre repéré pour placer des portes : vol libre, avec le chien.";
+    $('lede').textContent = world.gateList.length ? `${world.gateList.length} portes ont été placées dans l'espace libre du scan. Le chien dort quelque part au sol.` : "Pas assez d'espace libre repéré pour placer des portes : vol libre, avec le chien.";
     resetRun(); openMenu('menu');
   } catch (err) {
     console.error(err);
@@ -5696,7 +5861,7 @@ function syncLevelUi() {
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
   if (world.isScan && !world.monde && cur < 0 && shipped < 0) sel.append(opt('scan', scan.name || 'Scan'));
   sel.value = lvl || (shipped >= 0 ? 'lvl:' + shipped : cur >= 0 ? 'scan:' + cur : 'scan');
-  $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
+  departUi(); $('btn-dog').hidden = world.city && !world.monde; $('credits').hidden = !world.city; $('btn-street').hidden = !(world.city && streetView.ix); $('btn-liv').hidden = !(world.city && !world.monde && streetView.ix); $('btn-amb').hidden = !world.city; ambLabel();
   if (!levelRestore.busy) store.set('drone-bureau-niveau', lvl || (shipped >= 0 ? 'lvl:' + bundled.list[shipped].file : cur >= 0 ? 'scan:' + scan.name : ''));
   if (lvl) { $('kicker').textContent = { bureau: 'Prototype · niveau « Bureau test »', marseille: "Prototype · niveau « Marseille, rue d'Italie »", bb: 'Prototype · niveau « Marseille BB »', monde: 'Prototype · niveau « Le Carton → Marseille »' }[lvl]; $('lede').textContent = LEDE[lvl]; }
 }
@@ -5730,7 +5895,7 @@ async function setLevel(id) {
   } else if (id === 'marseille' || id === 'bb' || id === 'global') {
     if (world.city && !world.monde && world.cityId === id) return;
     levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une quarantaine de Mo)…' : id === 'global' ? 'Chargement de Marseille global (une cinquantaine de Mo)…' : 'Chargement de Marseille…');
-    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); }
+    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); departSync(); }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
     levelBusy = false;
   } else if (world.city || world.isScan) { if (world.isScan) leaveScan(); leaveCity(); backToOffice(); }
@@ -5739,7 +5904,7 @@ const droneBlob = new THREE.Mesh(new THREE.CircleGeometry(0.15, 20), new THREE.M
 droneBlob.rotation.x = -Math.PI / 2; droneBlob.visible = false; droneBlob.userData.noAO = true; scene.add(droneBlob);
 
 /* ------------------------------------------------------------------ game flow */
-const game = { state: 'menu', next: 0, time: 0, running: false, caught: 0, crashes: 0, prev: new V3(), orbit: 0, splits: [], best: null, record: false };
+const game = { state: 'menu', next: 0, time: 0, running: false, caught: 0, crashes: 0, prev: new V3(), orbit: 0, splits: [], best: null, record: false, safe: new V3(), safeYaw: 0, safeT: 0, hasSafe: false };
 const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`; };
 const bestKey = () => `drone-bureau-record-${world.isScan ? 'scan-' + scan.name : world.city ? 'marseille-italie' : LEVEL_BUREAU.id}-${settings.craft}`;
 function loadBest() { try { const b = JSON.parse(store.get(bestKey()) || 'null'); return b && b.time > 0 && Array.isArray(b.splits) ? b : null; } catch { return null; } }
@@ -5747,19 +5912,21 @@ const MEDAL_NAME = { or: 'Médaille d\'or', argent: 'Médaille d\'argent', bronz
 function medalFor(t) { if (world.isScan || world.city) return null; const m = LEVEL_BUREAU.medals[settings.craft]; return t <= m.or ? 'or' : t <= m.argent ? 'argent' : t <= m.bronze ? 'bronze' : null; }
 
 function resetRun() {
-  Object.assign(game, { next: 0, time: 0, running: false, caught: 0, crashes: 0, splits: [], best: loadBest() });
+  Object.assign(game, { next: 0, time: 0, running: false, caught: 0, crashes: 0, splits: [], best: loadBest(), hasSafe: false, safeT: 0 });
   placeDrone(world.spawn.pos, world.spawn.yaw, true); game.prev.copy(drone.pos);
   dog.held = false; placeDog(); paintGates(0); updatePips(); resetTargets(); livReset();
 }
 function startHint() {
-  if (!world.gates.length) return ['Vol libre', 'Aucune porte sur ce scan'];
-  if (isCar()) return ['Zou !', touchAxes.active ? 'Stick gauche pour accélérer' : 'Flèches pour rouler, Espace pour sauter et déraper, Maj pour le turbo'];
-  if (isPlane()) return ['Gaz !', touchAxes.active ? 'Stick gauche vers le haut pour lancer' : settings.planeMode === 'mouse' ? 'Maintenez Z (W) pour lancer, visez à la souris' : 'Maintenez Z (W) pour lancer, flèches pour piloter'];
-  if (settings.mode === 'mouse') return ['Gaz !', 'Espace pour monter, Z (W) pour avancer'];
-  if (settings.mode === 'assist' && !touchAxes.active) return ['Gaz !', 'Z (W) pour monter, flèches pour avancer'];
-  return ['Gaz !', 'Passez la porte orange'];
+  if (!world.gateList.length && !world.city) return ['Vol libre', 'Aucune porte sur ce scan'];
+  const t = freeRoam() ? (isCar() ? 'Balade libre' : 'Vol libre') : isCar() ? 'Zou !' : 'Gaz !';
+  if (isCar()) return [t, touchAxes.active ? 'Stick gauche pour accélérer' : 'Flèches pour rouler, Espace pour sauter et déraper, Maj pour le turbo'];
+  if (isPlane()) return [t, touchAxes.active ? 'Stick gauche vers le haut pour lancer' : settings.planeMode === 'mouse' ? 'Maintenez Z (W) pour lancer, visez à la souris' : 'Maintenez Z (W) pour lancer, flèches pour piloter'];
+  if (settings.mode === 'mouse') return [t, 'Espace pour monter, Z (W) pour avancer'];
+  if (settings.mode === 'assist' && !touchAxes.active) return [t, 'Z (W) pour monter, flèches pour avancer'];
+  return [t, freeRoam() ? 'Allez où vous voulez' : 'Passez la porte orange'];
 }
 function startGame() {
+  if (depart.busy) return;                                   // the district of the chosen start is still on its way
   if (world.city && settings.weather && amb.played) setAmbiance(rollAmbiance()); amb.played = true;      // a new flight, another sky
   showCraft(); resetRun(); recStart(); game.state = 'play';
   $('menu').hidden = true; $('osd').hidden = false; $('touch').hidden = !touchAxes.active; labelSticks();
@@ -5775,8 +5942,8 @@ function openMenu(kind) {
   $('osd').hidden = true;
   $('scanbar').hidden = !world.isScan || world.monde || kind === 'pause'; $('add-label').hidden = !world.isScan || world.monde || kind === 'pause';
   $('btn-play').textContent = kind === 'pause' ? 'Reprendre' : kind === 'finished' ? 'Rejouer' : 'Décoller';
-  $('btn-restart').hidden = kind !== 'pause';
-  const res = $('result'), best = loadBest(), medal = $('res-medal');
+  $('btn-restart').hidden = kind !== 'pause'; departUi();
+  const res = $('result'), best = freeRoam() ? null : loadBest(), medal = $('res-medal');
   res.className = ''; medal.textContent = '';
   if (kind === 'finished') {
     const m = medalFor(game.time);
@@ -5786,7 +5953,7 @@ function openMenu(kind) {
     const m = medalFor(best.time); res.hidden = false; $('res-time').textContent = fmt(best.time); $('res-detail').textContent = 'Meilleur temps sur ce niveau';
     if (m) { res.className = 'medal-' + m; medal.textContent = MEDAL_NAME[m]; }
   } else res.hidden = true;
-  const md = $('medals'); md.hidden = world.isScan || world.city; if (!md.hidden) { const m = LEVEL_BUREAU.medals[settings.craft]; md.innerHTML = `<span class="m-or">Or ${fmt(m.or)}</span><span class="m-argent">Argent ${fmt(m.argent)}</span><span class="m-bronze">Bronze ${fmt(m.bronze)}</span>`; }
+  const md = $('medals'); md.hidden = world.isScan || world.city || freeRoam(); if (!md.hidden) { const m = LEVEL_BUREAU.medals[settings.craft]; md.innerHTML = `<span class="m-or">Or ${fmt(m.or)}</span><span class="m-argent">Argent ${fmt(m.argent)}</span><span class="m-bronze">Bronze ${fmt(m.bronze)}</span>`; }
 }
 function finishRun() {
   const best = loadBest(); game.record = !best || game.time < best.time;
@@ -5835,6 +6002,12 @@ function setPlaneMode(m, quiet) {
   $('btn-inv').textContent = settings.planeUpClimbs ? 'Flèche haut : l\'avion monte' : 'Flèche haut : l\'avion pique (comme un manche)';
   if (!quiet) { labelSticks(); renderKeys(); }
 }
+function setPlay(p, quiet) {
+  settings.play = p === 'course' ? 'course' : 'libre'; store.set('drone-bureau-jeu', settings.play);
+  $('play-libre').setAttribute('aria-pressed', String(freeRoam())); $('play-course').setAttribute('aria-pressed', String(!freeRoam()));
+  world.gateGroup.visible = !freeRoam() && !livOn(); renderKeys();
+  if (!quiet && game.state !== 'play') { recClear(); resetRun(); openMenu('menu'); departSync(); }
+}
 function setDelivery(on) {
   settings.delivery = on; store.set('drone-bureau-livraison-on', on ? 'oui' : 'non');
   $('btn-liv').setAttribute('aria-pressed', String(on)); $('btn-liv').textContent = on ? 'Livraison (expérimental) : service de 5 min, drone ou trottinette' : 'Livraison (expérimental) : désactivée';
@@ -5850,22 +6023,23 @@ function setDogAsleep(on) {
   $('btn-dog').setAttribute('aria-pressed', String(on)); $('btn-dog').textContent = on ? 'Chien : il dort, quoi qu\'il arrive' : 'Chien : il se réveille et vous chasse';
 }
 /* The key list in the menu follows the craft and the mode. Letters are given for AZERTY, then QWERTY. */
+const backWord = () => (freeRoam() ? 'revenir au départ' : 'revenir à la dernière porte');
 function renderKeys() {
   const rows = isCar() ? [
-    ['Flèches', 'Accélérer, freiner (puis reculer), tourner. Jusqu\'à 90 km/h en ville'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut ; maintenu, il monte plus haut : de quoi passer une voiture'], ['Espace + virage', 'Dérapage. Guidon dans le virage : plus d\'angle, ça charge plus vite (bleu, jaune, rose). Trop : tête-à-queue. Relâchez : mini-turbo'], ['Frein + virage', 'À vive allure, l\'arrière décroche : dérapage au frein'], ['Espace en l\'air', 'Figure : tailwhip, 360 avec une flèche, backflip avec le frein. À finir avant de retomber'], ['A / E', 'Wheelie (Q / E) : A penché en arrière avec les gaz lève la roue avant ; on le tient aux gaz, on le rattrape au frein ou avec E. E penché en avant avec le frein lève la roue arrière. Dans la bande verte, les points doublent ; la chute les efface'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, revenir à la dernière porte'],
+    ['Flèches', 'Accélérer, freiner (puis reculer), tourner. Jusqu\'à 90 km/h en ville'], ['Z Q S D', 'Font la même chose (W A S D)'], ['Espace', 'Saut ; maintenu, il monte plus haut : de quoi passer une voiture'], ['Espace + virage', 'Dérapage. Guidon dans le virage : plus d\'angle, ça charge plus vite (bleu, jaune, rose). Trop : tête-à-queue. Relâchez : mini-turbo'], ['Frein + virage', 'À vive allure, l\'arrière décroche : dérapage au frein'], ['Espace en l\'air', 'Figure : tailwhip, 360 avec une flèche, backflip avec le frein. À finir avant de retomber'], ['A / E', 'Wheelie (Q / E) : A penché en arrière avec les gaz lève la roue avant ; on le tient aux gaz, on le rattrape au frein ou avec E. E penché en avant avec le frein lève la roue arrière. Dans la bande verte, les points doublent ; la chute les efface'], ['Maj', 'Turbo, tant que la jauge en a'], ['B', 'Sonnette'], ['C · R', 'Vue, ' + backWord()],
   ] : isPlane() && settings.planeMode === 'mouse' ? [
     ['Souris', 'Vise : l\'avion s\'incline et tire pour suivre le cercle'], ['Z / S', 'Moteur plus, moteur moins (W / S)'], ['Q / D', 'Dérive (A / D)'],
-    ['Flèches', 'Déplacent la visée sans souris'], ['C · R', 'Vue poursuite ou cockpit, revenir à la dernière porte'],
+    ['Flèches', 'Déplacent la visée sans souris'], ['C · R', 'Vue poursuite ou cockpit, ' + backWord()],
   ] : isPlane() ? [
     ['Flèches ← →', 'Incliner pour tourner ; relâchez, il se remet à plat'], ['Flèches ↑ ↓', settings.planeUpClimbs ? 'Monter, descendre' : 'Piquer, cabrer'], ['Z / S', 'Moteur plus, moteur moins (W / S)'], ['Q / D', 'Dérive : virage à plat (A / D)'],
-    ['C · R', 'Vue poursuite ou cockpit, revenir à la dernière porte'],
+    ['C · R', 'Vue poursuite ou cockpit, ' + backWord()],
   ] : settings.mode === 'assist' ? [
-    ['Z / S', 'Monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Avancer, reculer, glisser : il freine seul au relâché'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
+    ['Z / S', 'Monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Avancer, reculer, glisser : il freine seul au relâché'], ['C · M · R', 'Vue, mode, ' + backWord()],
   ] : settings.mode === 'mouse' ? [
     ['Souris', 'Tourne et regarde : le drone va où vous regardez'], ['Z Q S D', 'Avancer, reculer, glisser (W A S D)'], ['Espace · Maj', 'Monter, descendre'], ['A / E', 'Pivoter sans souris (Q / E)'],
-    ['Flèches', 'Tournent le regard sans souris'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
+    ['Flèches', 'Tournent le regard sans souris'], ['C · M · R', 'Vue, mode, ' + backWord()],
   ] : [
-    ['Z / S', 'Gaz : monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Incliner : avancer, reculer, glisser'], ['C · M · R', 'Vue, mode, revenir à la dernière porte'],
+    ['Z / S', 'Gaz : monter, descendre (W / S)'], ['Q / D', 'Pivoter à gauche, à droite (A / D)'], ['Flèches', 'Incliner : avancer, reculer, glisser'], ['C · M · R', 'Vue, mode, ' + backWord()],
   ];
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['Stick droit haut · bas', 'Se pencher : en arrière pour le wheelie, en avant pour la roue avant'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
@@ -6023,8 +6197,8 @@ function updateHud(dt) {
   const hunting = dog.state === 'chase' || dog.state === 'crouch' || dog.state === 'jump';
   if (hunting) pointAt($('dogarrow'), _t.set(dog.pos.x, dog.pos.y + 0.4, dog.pos.z), 'chien'); else $('dogarrow').hidden = true;
   if ((osd.t -= dt) > 0) return; osd.t = 0.08;
-  const total = world.gates.length, lvOn = livOn(); $('osd-time').textContent = lvOn ? mmss(liv.clock) : fmt(game.time); $('pips').style.visibility = lvOn ? 'hidden' : '';
-  $('osd-gates').innerHTML = lvOn ? `Service · <b>${liv.n}</b> livré${liv.n > 1 ? 's' : ''}` : total ? `Porte <b>${Math.min(game.next + 1, total)}</b>/${total}` : 'Vol libre';
+  const total = world.gates.length, lvOn = livOn(); $('osd-time').textContent = lvOn ? mmss(liv.clock) : total ? fmt(game.time) : ''; $('pips').style.visibility = lvOn ? 'hidden' : '';
+  $('osd-gates').innerHTML = lvOn ? `Service · <b>${liv.n}</b> livré${liv.n > 1 ? 's' : ''}` : total ? `Porte <b>${Math.min(game.next + 1, total)}</b>/${total}` : car ? 'Balade libre' : 'Vol libre';
   $('osd-mode').textContent = car ? 'Trottinette' : plane ? `Avion · moteur ${Math.round(d.throttle * 100)} %` : MODE_LABEL[settings.mode];
   $('osd-alt').textContent = car ? (d.drift ? 'Dérapage' : d.turbo ? 'Turbo' : '') : (world.city ? `Alt ${Math.max(0, (d.pos.y - craftR() - world.groundAt(d.pos.x, d.pos.z)) * city.col.S).toFixed(0)} m` : `Alt ${Math.max(0, d.pos.y - craftR()).toFixed(1)} m`);
   $('osd-spd').textContent = car ? `${Math.round(Math.abs(d.vF || 0) * (world.city ? city.col.S : 1) * 3.6)} km/h` : `Vit ${d.vel.length().toFixed(1)} m/s`;
@@ -6040,6 +6214,7 @@ function tick(h) {
   updateDrone(h); checkGate(); updateCannon(h); if (game.state !== 'play') return;
   if (!world.city || world.monde) updateDog(h); recTick(h); updateDelivery(h);
   if (!game.running && !drone.landed && world.gates.length) game.running = true;
+  if (drone.state === 'fly' && (game.safeT -= h) <= 0 && (isCar() ? drone.grounded : true) && !pointBlocked(drone.pos.x, drone.pos.y, drone.pos.z)) { game.safeT = 1.5; game.safe.copy(drone.pos); game.safeYaw = drone.yaw; game.hasSafe = true; }
   if (game.running) game.time += h;
 }
 function frame(now) {
@@ -6079,6 +6254,7 @@ function ghostDrone(on) {
 /* ------------------------------------------------------------------ wiring and start-up */
 $('btn-play').addEventListener('click', () => { if (game.state === 'paused') resumeGame(); else startGame(); });
 $('btn-restart').addEventListener('click', startGame);
+$('play-libre').addEventListener('click', () => setPlay('libre')); $('play-course').addEventListener('click', () => setPlay('course'));
 $('btn-replay').addEventListener('click', startReplay);
 $('btn-menu').addEventListener('click', () => openMenu('pause'));
 $('btn-cam').addEventListener('click', toggleCam);
@@ -6121,7 +6297,7 @@ function start(saved) {
   initFx(); buildDrone(); buildDog(); buildRoom(LEVEL_BUREAU);
   const q = store.get('drone-bureau-qualite');
   if (q === 'high' || q === 'medium' || q === 'low') setQuality(q, true); else setQuality(LITE ? 'low' : window.matchMedia?.('(pointer: coarse)').matches ? 'medium' : 'high', false);
-  setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setDelivery(settings.delivery); setCraft(settings.craft); setStreetNames(settings.streetNames);
+  setPlay(settings.play, true); setMode(settings.mode); setDogAsleep(settings.dogAsleep); setCombat(settings.combat); setDelivery(settings.delivery); setCraft(settings.craft); setStreetNames(settings.streetNames);
   Promise.all([recentsLoad(), bundledLoad()]).then(restoreLevel);
   requestAnimationFrame(frame);
 }
