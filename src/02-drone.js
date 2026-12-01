@@ -109,9 +109,8 @@ function readInput(dt) {
   let lx = 0, ly = 0, rx = 0, ry = 0, analog = false, gas = 0, brk = 0; let padHop = false, padBoost = false;
   pro.radio = false;
   try {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    for (const gp of pads) {
-      if (!gp || !gp.connected || gp.axes.length < 4) continue;
+    const pad0 = proPad();                                                              // the radio the sticks were assigned on, otherwise the first device with four axes
+    for (const gp of pad0 ? [pad0] : []) {
       const PR = !car && !plane ? proRadio(gp) : null;                                 // a radio with its sticks assigned: the four axes as they are, the gas over its whole travel
       if (PR) { lx = PR.yaw; ly = PR.thr * 2 - 1; rx = PR.roll; ry = PR.pitch; analog = true; pro.thr = PR.thr; pro.radio = true; padPrev = gp.buttons.map((x) => x.pressed); break; }
       // Mode 2, as in Liftoff and other FPV sims: left stick throttle and yaw, right stick pitch and roll.
@@ -383,7 +382,7 @@ function placeDrone(pos, yaw, onGround) {
   d.thrust = onGround ? 0 : G; d.state = 'fly'; d.landed = !!onGround; d.grounded = !!onGround; d.airT = onGround ? 0 : 1; d.t = 0; d.autoLift = 0; d.launchCd = 0; d.stall = false;
   aim.yaw = yaw; aim.pitch = 0; mouse.dx = mouse.dy = 0; d.steer = 0; d.slip = 0; d.camYaw = yaw; d.drift = 0; d.driftT = 0; d.tier = 0; d.miniT = 0; d.wheelie = 0; d.wh = 0; d.whV = 0; d.whT = 0; d.whPts = 0; d.whZone = false; d.leanWas = 0; d.hopV = 0; d.turbo = false; d.vF = 0; d.trick = null; d.tricks = 0; d.kickV = 0; d.stumble = 0; d.holdSpent = false; d.miniK = 1; d.driftBy = ''; d.driftPts = 0; d.driftMax = 0; d.driftAge = 0; d.slipDeg = 0; d.near = 0; d.jump = 0; d.launch = 0; d.brakeK = 0; d.braking = 0; d.revT = 0; d.trickPts = 0; d.gy0 = undefined; d.gr0 = 0; d.over = null; d.lastDrift = null;
   if (isPlane()) { d.throttle = onGround ? 0 : 0.65; if (!onGround) d.vel.set(-Math.sin(yaw) * PL.VREF, 0, -Math.cos(yaw) * PL.VREF); }
-  input.throttle = input.yaw = input.pitch = input.roll = 0;
+  input.throttle = input.yaw = input.pitch = input.roll = 0; proPidReset();
 }
 function crashDrone() {
   if (drone.state !== 'fly') return;
@@ -407,7 +406,7 @@ function flyQuad(dt) {
   const d = drone, manual = settings.mode === 'manual', air = d.grounded && d.thrust < G * 0.9 ? 0.15 : 1;
   const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), vf = d.vel.x * fx + d.vel.z * fz, vr = d.vel.x * -fz + d.vel.z * fx;
   let tp, tr, vyT = 0;
-  if (manual) { tp = -input.pitch * 0.86 * air; tr = -input.roll * 0.86 * air; }
+  if (manual) { const lim = proAngle(); tp = -input.pitch * lim * air; tr = -input.roll * lim * air; }
   else {
     const VMAX = 5.6, cp = Math.cos(aim.pitch), fwdIn = Math.max(0, input.pitch);
     // tilt = what it takes to hold the wanted speed against drag, plus a correction on the speed error
