@@ -724,14 +724,16 @@ function captureCityEnv(at) {
   const env = pmrem.fromCubemap(rt.texture); rt.dispose(); if (city.env) city.env.dispose(); city.env = env;
   scene.environment = env.texture; scene.environmentIntensity = 0.55; hide.forEach((o, i) => { o.visible = was[i]; });
 }
-async function enterCity(which = 'marseille') {
-  districtsLeave(); const D = await loadCityData(which);
+/* `first`: the district of the level to open on when it is not the first one (the start asked for lies there): only its pack is fetched,
+   the first district follows like any neighbour, when the craft comes near it or the level's own start or course is wanted */
+function cityTop(D) { let zmax = 0; for (let i = 0; i < D.dsm.length; i += 7) if (D.dsm[i] > zmax) zmax = D.dsm[i]; return Math.max(25, (D.head.zmin - D.head.alt0 + zmax / 100) / D.head.S + 8); }
+async function enterCity(which = 'marseille', first = 0) {
+  districtsLeave(); const d1 = first > 0 && DISTRICTS[which] && DISTRICTS[which][first] ? DISTRICTS[which][first] : null, D = await loadCityData(d1 ? d1.id : which);
   if (world.isScan) leaveScan();
   clearWorld(); recClear(); world.group.visible = false; world.isScan = false; world.city = true; world.name = D.head.name;
   if (city.key !== D.head.id + ':S' + D.head.S) buildCity(D);
-  city.off.set(0, 0, 0); city.group.position.set(0, 0, 0); world.cityId = which;
-  let zmax = 0; for (let i = 0; i < D.dsm.length; i += 7) if (D.dsm[i] > zmax) zmax = D.dsm[i];
-  const C = city.col, lim = C.hg - 1.5, top = Math.max(25, (D.head.zmin - D.head.alt0 + zmax / 100) / D.head.S + 8);                     // a hill with a basilica on it needs a higher ceiling
+  city.off.set(d1 ? d1.off[0] : 0, 0, d1 ? d1.off[1] : 0); city.group.position.copy(city.off); world.cityId = which;
+  const C = city.col, lim = C.hg - 1.5, top = cityTop(D);                     // a hill with a basilica on it needs a higher ceiling
   const bx = D.head.box, x0 = bx ? Math.max(-lim, bx[0] + 1.5) : -lim, z0 = bx ? Math.max(-lim, bx[1] + 1.5) : -lim, x1 = bx ? Math.min(lim, bx[2] - 1.5) : lim, z1 = bx ? Math.min(lim, bx[3] - 1.5) : lim;   // the playable rectangle: where the square holds real data
   const ann = D.head.boxes || (D.head.box2 ? [D.head.box2] : []), east = ann.filter((b) => b[0] >= bx[2] - 1), west = ann.filter((b) => b[2] <= bx[0] + 1);   // annexes of real data against the east edge (Palais Longchamp) or the west one (MUCEM): walls close the corners left out
   const X1 = east.length ? Math.min(lim, Math.max(...east.map((b) => b[2])) - 1.5) : x1, X0 = west.length ? Math.max(-lim, Math.min(...west.map((b) => b[0])) + 1.5) : x0;
@@ -748,13 +750,13 @@ async function enterCity(which = 'marseille') {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; camera.far = 12000; camera.updateProjectionMatrix();
   lights.windows.forEach((p) => { p.intensity = 0; }); lights.bounce.forEach((p) => { p.intensity = 0; }); lightsOn();
   setShadowBox({ left: -15, right: 15, top: 15, bottom: -15, near: 20, far: 130, bias: -0.0005, normalBias: 0.035 });
-  const sp = D.head.spawn; world.spawn.pos.set(sp[0], C.groundAt(sp[0], sp[1]), sp[1]); world.bed.copy(world.spawn.pos);
+  const sp = D.head.spawn; world.spawn.pos.set(sp[0] + city.off.x, C.groundAt(sp[0], sp[1]), sp[1] + city.off.z); world.bed.copy(world.spawn.pos);
   const gate = (g, r, lift) => ({ pos: [g[0], lift === undefined ? g[1] : C.groundAt(g[0], g[2]) + lift, g[2]], yaw: g[3], r });
   world.courses = { air: D.head.air.map((g) => gate(g, 0.5)), ground: D.head.car.map((g) => gate(g, 0.45, 0.45)) };
   const list = isCar() ? world.courses.ground : world.courses.air; setGates(list);
-  world.spawn.yaw = Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1]));
+  world.spawn.yaw = list[0] ? Math.atan2(-(list[0].pos[0] - sp[0]), -(list[0].pos[2] - sp[1])) : 0;
   amb.envAt = null; amb.id = rollAmbiance(); amb.played = false; applyAmbiance();                                       // the hour and the weather: sun, sky, haze, reflections
-  districtsEnter(which); departHome();
+  districtsEnter(which, d1 ? first : 0); departHome();
 }
 /* which tiles of trees, cars and lamp posts are drawn, from where the camera is: checked five times a second, for the city and for every neighbour on show */
 const tierClock = { t: 0 };

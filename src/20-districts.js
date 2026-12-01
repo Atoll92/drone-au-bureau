@@ -6,16 +6,16 @@
    first district; the others are placed with `city.off`, as the scanned office places Marseille under its window. */
 // off: where the district's own origin stands in the axes of the first one (game units); box: its rectangle there, known before its pack is fetched.
 // South district: frame centre 1000 m east and 2526 m south of the first one, half 876 m.
-const DISTRICTS = { global: [{ id: 'global', off: [0, 0], name: 'Centre' }, { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' },
+const DISTRICTS = { global: [{ id: 'global', off: [0, 0], box: [-300, -412.5, 300, 412.5], boxes: [[300, -262.5, 412.5, -112.5], [-412.5, -37.5, -300, 200]], name: 'Centre' },      // the first one's rectangles too: the level can open on another district, before this pack is fetched { id: 'global-sud', off: [250, 631.5], box: [62.5, 412.5, 437.5, 850], name: 'Prado · Vélodrome' },
   { id: 'global-c1', off: [-531.25, 125], box: [-650, -37.5, -412.5, 287.5], name: 'Catalans · Pharo' }, { id: 'global-c2', off: [-531.25, 450], box: [-650, 287.5, -412.5, 612.5], name: 'Corniche · Vallon des Auffes' },
   { id: 'global-s1', off: [-175, 631.25], box: [-412.5, 412.5, 62.5, 850], name: 'Endoume · Roucas-Blanc · Prophète' }, { id: 'global-s2', off: [-200, 962.5], box: [-412.5, 850, 12.5, 1075], name: 'Plages du Prado · David' }, { id: 'global-s3', off: [225, 962.5], box: [12.5, 850, 437.5, 1075], name: 'Prado 2 · Borély · Cité radieuse' }] };
-const dist = { list: null, cur: 0, t: 0, near: 600, far: 1700 };             // far: beyond it a neighbour that is not the first district is let go (built again on the way back)                        // near: metres from a border at which the neighbour is fetched and built
+const dist = { list: null, cur: 0, t: 0, near: 600, far: 1700, pending: false };             // far: beyond it a neighbour that is not the first district is let go (built again on the way back)                        // near: metres from a border at which the neighbour is fetched and built
 const CITY_KEYS = ['data', 'built', 'key', 'group', 'col', 'sky', 'photoMesh', 'photoQuads', 'stats', 'cars', 'carGrid', 'furniture', 'kiosque', 'mirror', 'far', 'sea', 'tiers'];
 function cityState() { const s = { toSun: city.toSun.clone(), off: city.off.clone(), night: amb.night.slice(), gulls: amb.gulls, skyMat: amb.sky, street: streetView.ix }; for (const k of CITY_KEYS) s[k] = city[k]; return s; }
 function citySet(s) { for (const k of CITY_KEYS) city[k] = s[k]; city.toSun.copy(s.toSun); city.off.copy(s.off); amb.night.length = 0; amb.night.push(...s.night); amb.gulls = s.gulls; amb.sky = s.skyMat; streetView.ix = s.street; streetView.cur = -1; }
 function districtGhost(s, on) { for (const o of [s.sky, s.far && s.far.mesh, s.sea]) if (o) o.visible = !on; }          // a neighbour shows neither its own sky, nor its sea, nor its far relief
 function districtRects(d, i) {
-  const D = i === dist.cur ? city.data : d.state ? d.state.data : d.data, o = d.off; if (!D) return d.box ? [d.box] : [];
+  const D = i === dist.cur ? city.data : d.state ? d.state.data : d.data, o = d.off; if (!D) return d.box ? [d.box, ...(d.boxes || [])] : [];
   const H = D.head, g = H.half / H.S; return [H.box || [-g, -g, g, g], ...(H.boxes || (H.box2 ? [H.box2] : []))].filter(Boolean).map((b) => [b[0] + o[0], b[1] + o[1], b[2] + o[0], b[3] + o[1]]);
 }
 /* the play area: the rectangles of every district that is built; walls close whatever lies between them inside their bounding box */
@@ -42,10 +42,28 @@ function districtFar() {
   mesh.geometry.setIndex(idx); mesh.geometry.computeVertexNormals();        // cells that were left out when the relief was built have no normals yet: unlit, they would poison the bloom
 }
 function districtAmb(P) { if (dist.list) for (const d of dist.list) if (d.state) for (const n of d.state.night) n.mat[n.key] = lerp(n.day, n.night, P.night); }
-function districtsEnter(which) {
-  dist.list = DISTRICTS[which] ? DISTRICTS[which].map((d) => ({ ...d, data: null, state: null, loading: false, failed: false, told: false })) : null; dist.cur = 0; dist.t = 0;
+function districtsEnter(which, first = 0) {
+  dist.list = DISTRICTS[which] ? DISTRICTS[which].map((d) => ({ ...d, data: null, state: null, loading: false, failed: false, told: false })) : null; dist.cur = 0; dist.t = 0; dist.pending = false;
   if (dist.list && dist.list.length < 2) dist.list = null;                  // a level of one district is a plain level
-  if (dist.list) { dist.list[0].data = city.data; districtWalls(); }
+  if (dist.list) { dist.cur = first > 0 && dist.list[first] ? first : 0; dist.pending = dist.cur !== 0; dist.list[dist.cur].data = city.data; districtWalls(); if (dist.cur) districtFar(); }
+}
+/* Which district a level should open on: the one that holds the start that will be asked for (the saved start of free roam, or the
+   circuit that came by a link), when it is not the first one and its rectangle is known before any pack is fetched. 0: the first, as ever. */
+function districtFirst(id) {
+  const L = DISTRICTS[id]; if (!L || L.length < 2) return 0; let p = null;
+  try { if (store.get('drone-bureau-circuit-ouvrir') === id) { const r = JSON.parse(store.get('drone-bureau-circuit-recu-' + id) || 'null'), c = r && circDec(r.c); if (c) { const g = c.gates[0]; p = { x: g[0] + Math.sin(g[3]) * CIRC.BACK, z: g[2] + Math.cos(g[3]) * CIRC.BACK }; } }
+    else if (freeRoam()) p = JSON.parse(store.get('drone-bureau-depart-' + id) || 'null'); } catch { p = null; }
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z)) return 0;
+  return Math.max(0, L.findIndex((d, i) => i > 0 && d.box && p.x > d.box[0] + 3 && p.x < d.box[2] - 3 && p.z > d.box[1] + 3 && p.z < d.box[3] - 3));
+}
+/* A level opened on another district than its first does not know its own start nor its course: both are in the first district's pack,
+   and are taken from it the day that one is built. */
+function districtAdopt(d) {
+  if (!dist.pending || !d.state) return; dist.pending = false; const H = d.state.data.head, C = d.state.col, sp = H.spawn, o = d.off;
+  const gate = (g, r, lift) => ({ pos: [g[0] + o[0], lift === undefined ? g[1] : C.groundAt(g[0], g[2]) + lift, g[2] + o[1]], yaw: g[3], r });
+  const courses = { air: H.air.map((g) => gate(g, 0.5)), ground: H.car.map((g) => gate(g, 0.45, 0.45)) }, list = isCar() ? courses.ground : courses.air;
+  if (circIsOn()) circ.keep = courses; else { world.courses = courses; setGates(list); }
+  depart.home.set(sp[0] + o[0], C.groundAt(sp[0], sp[1]), sp[1] + o[1]); depart.homeYaw = list[0] ? Math.atan2(-(list[0].pos[0] - depart.home.x), -(list[0].pos[2] - depart.home.z)) : 0; world.bed.copy(depart.home);
 }
 function districtsLeave() {
   const L = dist.list; if (!L) return;
@@ -64,7 +82,8 @@ function districtBuild(i) {
   city.group = new THREE.Group(); city.built = false; for (const k of ['col', 'kiosque', 'mirror', 'cars', 'carGrid', 'photoMesh', 'far', 'sea', 'sky']) city[k] = null; city.data = d.data; city.off.set(d.off[0], 0, d.off[1]);
   try { buildCity(d.data); } catch (e) { console.error(e); d.failed = true; citySet(keep); return; }
   city.group.position.copy(city.off); scene.add(city.group); applyAmbiance(false);
-  d.state = cityState(); districtGhost(d.state, true); citySet(keep); applyAmbiance(false); districtWalls(); districtFar();
+  d.state = cityState(); districtGhost(d.state, true); world.bounds.max.y = Math.max(world.bounds.max.y, cityTop(d.data)); world.bounds.min.y = Math.min(world.bounds.min.y, d.state.col.gmin - 0.5);      // a neighbour with a higher hill raises the ceiling
+  citySet(keep); applyAmbiance(false); districtWalls(); districtFar(); if (i === 0) districtAdopt(d);
   dist.built = { id: d.id, ms: Math.round(performance.now() - t0) };
 }
 function districtSwap(j, quiet) {
