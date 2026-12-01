@@ -25,7 +25,7 @@ cams = { 'net': "T.cam(B.P(B.s + 62, B.s + 40, 16), B.P(B.s, B.s * 0.2, B.H * 0.
          'major': "T.cam(B.O(B.M.len * 0.5 + 70, 95, 42), B.O(0, 0, 30), 55)", 'dome': "T.cam(B.O(-B.M.len * 0.05 + 30, 46, 62), B.O(-B.M.len * 0.05 - 4, 0, 50), 50)", 'majorfar': "T.cam(B.O(120, -260, 30), B.O(0, 0, 35), 40)", 'towers': "T.cam(B.O(B.M.len * 0.5 + 45, -30, 30), B.O(B.M.len * 0.5 - 6, 0, 36), 60)",
          # the CMA CGM tower beyond the level (level metres: x east, z south), from the north end of the playable part and from nearer
          # the FRAC tower (centre district, level metres) and the roof of the Cité radieuse (LIEU=cite-radieuse: metres of its own district)
-         'frac': "T.cam(B.W(-968, -905, 12), B.W(-924, -846, 17), 62)", 'fracup': "T.cam(B.W(-935, -900, 44), B.W(-924, -846, 22), 55)", 'toit': "T.cam(B.W(672, 232, 78), B.W(645, 165, 50), 70)", 'toitpres': "T.cam(B.W(648, 175, 55), B.W(644, 150, 52), 75)",
+         'frac': "T.cam(B.W(-968, -905, 12), B.W(-924, -846, 17), 62)", 'fracup': "T.cam(B.W(-935, -900, 44), B.W(-924, -846, 22), 55)", 'fraccorps': "T.cam(B.W(-850, -850, 40), B.W(-908, -805, 8), 60)", 'toit': "T.cam(B.W(672, 232, 78), B.W(645, 165, 50), 70)", 'toitpres': "T.cam(B.W(648, 175, 55), B.W(644, 150, 52), 75)",
          # the district of Arenc (LIEU=arenc: metres of its own frame): the real tower dressed in its glass, from the quays and from above
          'arenc': "T.cam(B.W(-560, 610, 28), B.W(-400, 422, 70), 62)", 'arenchaut': "T.cam(B.W(-250, 700, 230), B.W(-400, 380, 40), 60)",
          # the Pointe Rouge (LIEU=pointe-rouge) and the gap district east of the Catalans (LIEU given as niveau=global&d=...), metres of their own frames
