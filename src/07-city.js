@@ -595,7 +595,7 @@ function buildCity(D, opt = {}) {
         const ux = (bx - ax) / L, uz = (bz - az) / L, nx = -uz, nz = ux;
         for (let t = 0; t < L; t += 0.25) {
           const x = ax + ux * t, z = az + uz * t; acc -= 0.25; accCar -= 0.25;
-          if (acc <= 0 && r.w >= 9) {                                              // lamp posts only along the avenues, far apart: in the old streets the lights hang on the walls
+          if (acc <= 0 && r.w >= 9 && !/^Marseille global/.test(Hd.name || '')) {      // the districts of Marseille global get the city's real lamps instead (29-lampes.js)                                              // lamp posts only along the avenues, far apart: in the old streets the lights hang on the walls
             acc = 70 / S; const side = (lamps.length % 2 ? 1 : -1), lx = x + nx * side * (w / 2 + 0.45 / S), lz = z + nz * side * (w / 2 + 0.45 / S);
             if (clearAt(lx, lz, 0.5 / S) && !lampGrid.near(lx, lz, 45 / S)) { lamps.push([lx, lz, -side * nx, -side * nz]); lampGrid.add(lx, lz); }
           }
