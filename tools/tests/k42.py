@@ -30,6 +30,8 @@ cams = { 'net': "T.cam(B.P(B.s + 62, B.s + 40, 16), B.P(B.s, B.s * 0.2, B.H * 0.
          'arenc': "T.cam(B.W(-560, 610, 28), B.W(-400, 422, 70), 62)", 'arenchaut': "T.cam(B.W(-250, 700, 230), B.W(-400, 380, 40), 60)",
          # the Pointe Rouge (LIEU=pointe-rouge) and the gap district east of the Catalans (LIEU given as niveau=global&d=...), metres of their own frames
          'pr': "T.cam(B.W(-260, 330, 150), B.W(0, 40, 0), 62)", 'gap': "T.cam(B.W(-120, 260, 120), B.W(0, 0, 20), 62)",
+         # the Vélodrome (LIEU=velodrome, metres of the frame of global-sud): from the hills at night, from the pitch looking up at the roof
+         'velo': "T.cam(B.W(161, 312, 110), B.W(491, 542, 25), 45)", 'velotoit': "T.cam(B.W(471, 542, 3), B.W(561, 567, 44), 75)",
          'cma': "T.cam(B.W(-1050, -1560, 40), B.W(-1100, -1878, 75), 50)", 'cmafar': "T.cam(B.W(-1330, 100, 60), B.W(-1100, -1878, 70), 22)" }
 await page.evaluate("(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === '%s') || B.M; B.M = M; B.W = (x, z, y) => new V(x / S + C.off.x, y / S + C.off.y, z / S + C.off.z); B.O = (lx, lz, y) => { const c = M.ax[0], s = M.ax[1]; return new V((M.x + lx * c - lz * s) / S + C.off.x, (M.base + y) / S + C.off.y, (M.z + lx * s + lz * c) / S + C.off.z); }; })()" % os.environ.get('TYPE', 'mucem'))
 print('model', await J("({ type: B.M.type, len: B.M.len, wid: B.M.wid, top: B.M.top, base: B.M.base })"))
