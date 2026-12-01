@@ -111,6 +111,33 @@ function photoTake() {                                               // called s
 }
 $('btn-photo').addEventListener('click', photoAsk);
 
+/* ---- clip: twelve seconds of the flight as an upright video (9:16, the shape of phone feeds), signed like the photos. The middle of the
+   view is copied to a small canvas after each frame and that canvas is recorded: nothing leaves the device, the file is saved at the end. */
+const clip = { on: false, cv: null, g: null, rec: null, parts: [], t: 0, len: 12, name: '', nt: 0 };
+function clipToggle() {
+  if (clip.on) { clipStop(); return; } if (game.state !== 'play' && game.state !== 'replay') return;
+  if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) { toast('Ce navigateur ne sait pas enregistrer de vidéo'); return; }
+  const cv = clip.cv = document.createElement('canvas'); cv.width = 720; cv.height = 1280; clip.g = cv.getContext('2d');
+  const type = ['video/mp4;codecs=avc1.42E01E', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  try { clip.rec = new MediaRecorder(cv.captureStream(30), type ? { mimeType: type, videoBitsPerSecond: 8e6 } : undefined); } catch (e) { console.error(e); toast("L'enregistrement n'a pas pu démarrer"); return; }
+  clip.parts = []; clip.rec.ondataavailable = (e) => { if (e.data && e.data.size) clip.parts.push(e.data); };
+  clip.rec.onstop = () => { const b = new Blob(clip.parts, { type: clip.rec.mimeType || 'video/webm' }); if (!b.size) { toast("Le clip est vide : l'enregistrement a échoué"); return; }
+    const a = document.createElement('a'), url = URL.createObjectURL(b); a.href = url; a.download = `tarpin-haut-${plain(clip.name || 'vol').replace(/ /g, '-').slice(0, 40) || 'vol'}-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.${/mp4/.test(b.type) ? 'mp4' : 'webm'}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000); toast('Clip enregistré'); };
+  clip.rec.start(); clip.on = true; clip.t = 0; clip.nt = 0; $('btn-clip').classList.add('rec'); toast(`Enregistrement : ${clip.len} s (J pour arrêter avant)`);
+}
+function clipFrame(dt) {                                             // straight after the frame is drawn
+  const g = clip.g, W = 720, H = 1280, cw = canvas.width, ch = canvas.height, wide = cw / ch > 9 / 16, sw = wide ? ch * 9 / 16 : cw, sh = wide ? ch : cw * 16 / 9;
+  g.drawImage(canvas, (cw - sw) / 2, (ch - sh) / 2, sw, sh, 0, 0, W, H);
+  if ((clip.nt -= dt) <= 0) { clip.nt = 0.5; const P = game.state === 'replay' ? camera.position : drone.pos; clip.name = world.city ? (placeName(P.x, P.z).split(', ')[0].replace(/^\d+\s*(bis|ter|[a-c])?\s+/i, '') || 'Marseille') : (world.name || MARQUE); }
+  const sh2 = g.createLinearGradient(0, H - 260, 0, H); sh2.addColorStop(0, 'rgba(8,14,20,0)'); sh2.addColorStop(1, 'rgba(8,14,20,.7)'); g.fillStyle = sh2; g.fillRect(0, H - 260, W, 260);
+  const name = clip.name.toUpperCase(); g.font = '800 44px "Big Shoulders Display","Arial Narrow",sans-serif'; g.textBaseline = 'middle'; const pw = Math.min(W - 60, g.measureText(name).width + 52), x0 = 30, y0 = H - 168;
+  g.fillStyle = '#17408b'; g.beginPath(); g.roundRect ? g.roundRect(x0, y0, pw, 74, 7) : g.rect(x0, y0, pw, 74); g.fill(); g.strokeStyle = '#f3efe4'; g.lineWidth = 2.2; g.strokeRect(x0 + 6, y0 + 6, pw - 12, 62); g.fillStyle = '#f3efe4'; g.fillText(name, x0 + 26, y0 + 39, pw - 52);
+  g.font = '22px "Share Tech Mono",ui-monospace,Menlo,monospace'; g.fillStyle = 'rgba(243,239,228,.94)'; g.fillText(MARQUE + ' · ' + SITE, x0 + 2, H - 52, W - 60);
+  if ((clip.t += dt) >= clip.len) clipStop();
+}
+function clipStop() { if (!clip.on) return; clip.on = false; $('btn-clip').classList.remove('rec'); try { clip.rec.stop(); } catch (e) { console.error(e); } }
+$('btn-clip').addEventListener('click', clipToggle);
+
 /* ---- the way back to the page that presents the game, where the support link lives (only where that page exists: not in a copy of the game alone) */
 if (/github\.io$/.test(location.hostname) || location.hostname === 'game.test') $('lnk-soutien').hidden = false;
 /* ---- visits: a count without cookies, off until COMPTEUR holds the address of a GoatCounter site (https://<name>.goatcounter.com/count) */

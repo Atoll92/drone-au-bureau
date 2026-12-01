@@ -31,6 +31,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyM' && settings.craft === 'quad') nextMode();
   else if (e.code === 'KeyN') toggleSound();
   else if (e.code === 'KeyO') photoAsk();
+  else if (e.code === 'KeyJ') clipToggle();
   else if (e.code === 'KeyB' && isCar() && game.state === 'play') sfx.bell();
   else if (e.code === 'KeyL' && world.city && game.state === 'play') nextAmbiance(true);
   else if (e.code === 'KeyK' && game.state === 'play' && livOn()) { livReset(); toast('Nouveau service : cinq minutes'); }

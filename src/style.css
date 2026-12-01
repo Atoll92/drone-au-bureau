@@ -315,3 +315,4 @@ label.btn{position:relative;cursor:pointer}
 .ld-h{margin:14px 0 0;font-size:14px;color:var(--muted)}
 #ld-keys{max-height:38vh;overflow:hidden}
 a.link{text-decoration:none}
+#btn-clip.rec{background:#b3261e;color:#fff;border-color:#b3261e}
