@@ -16,7 +16,7 @@ async function loadCityData(which = 'marseille', activate = true) {
     const b64 = el.textContent.trim(), bin = atob(b64); gz = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
   } else {                                                                 // the larger ones are fetched from beside it
-    const url = which === 'marseille' ? 'data/marseille.pack' : `levels/${which}/city.pack`, r = await fetch(url); if (!r.ok) throw new Error(`${url} : ${r.status}`);
+    const url = levelUrl(which, 'city.pack'), r = await fetch(url); if (!r.ok) throw new Error(`${url} : ${r.status}`);
     if (r.body && r.body.getReader) {                                      // read in pieces, so that the loading screen can say how far it is
       const rd = r.body.getReader(), parts = [], total = +r.headers.get('content-length') || 0; let got = 0;
       for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; loadBytes(which, got, total); }

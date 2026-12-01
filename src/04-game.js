@@ -296,6 +296,7 @@ function syncLevelUi() {
   const lvl = world.monde ? 'monde' : world.city ? (world.cityId || 'marseille') : world.isScan ? '' : 'bureau', sel = $('level-select'), opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
   sel.textContent = ''; sel.append(opt('bureau', 'Bureau · niveau par défaut'), opt('marseille', "Marseille · rue d'Italie"), opt('bb', 'Marseille BB · de Saint-Charles à la Bonne Mère'), opt('global', 'Marseille global · BB, MUCEM, Corniche, plages, Prado et Vélodrome'));
   if (bundled.list.some((e) => e.file === MONDE.file)) sel.append(opt('monde', 'Le Carton → Marseille · par la fenêtre'));
+  catOptions(sel, opt);
   if (bundled.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Niveaux scannés'; bundled.list.forEach((e, i) => grp.append(opt('lvl:' + i, e.name))); sel.append(grp); }
   if (recents.list.length) { const grp = document.createElement('optgroup'); grp.label = 'Derniers scans chargés'; recents.list.forEach((e, i) => grp.append(opt('scan:' + i, e.name))); sel.append(grp); }
   const cur = recents.list.findIndex((e) => e.name === scan.name), shipped = bundled.list.findIndex((e) => e.file === scan.name);
@@ -336,7 +337,7 @@ async function setLevel(id) {
     if (world.city && !world.monde && world.cityId === id) return;
     levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une quarantaine de Mo)…' : id === 'global' ? 'Chargement de Marseille global (une cinquantaine de Mo)…' : 'Chargement de Marseille…');
     const far = id !== 'marseille' || !document.getElementById('data-marseille'); if (far) loadBegin(id === 'bb' ? 'Marseille BB arrive' : 'Marseille arrive');
-    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); await departSync(); if (lien.note) { scanStatus(lien.note); lien.note = ''; } }
+    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); catEntrer(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); await departSync(); if (lien.note) { scanStatus(lien.note); lien.note = ''; } }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
     finally { if (far) loadEnd(); }
     levelBusy = false;
@@ -368,6 +369,7 @@ function startHint() {
   return [t, freeRoam() ? 'Allez où vous voulez' : 'Passez la porte orange'];
 }
 function startGame() {
+  if (cat.bloque) { catCarte(); return; }                     // the free trial of this city is over
   if (depart.busy) return;                                   // the district of the chosen start is still on its way
   if (world.city && settings.weather && amb.played) { const id = rollAmbiance(); if (id !== amb.id || settings.ambChoice === 'alea') setAmbiance(id); } amb.played = true;      // a new flight, another sky
   showCraft(); resetRun(); recStart(); game.state = 'play';
@@ -667,7 +669,7 @@ function frame(now) {
   if (PROF) { PROF.n++; renderer.info.autoReset = false; PROF.calls = renderer.info.render.calls; PROF.tris = renderer.info.render.triangles; renderer.info.reset(); }
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.1, raw); last = now;   // up to 10 fps the game keeps real time
   if (city.mirror) { const M = city.mirror; M.mesh.visible = !!world.city && fx.quality !== 'low' && camera.position.y < M.y + city.off.y && Math.hypot(camera.position.x - M.x - city.off.x, camera.position.z - M.z - city.off.z) < 32; }
-  watchFrameRate(raw); pf('fx', () => { updateCannonFx(dt); animateKiosque(dt); trottFx(dt); }); pf('facadeLod', () => updateFacadeLod(dt)); pf('streetOsd', () => updateStreetOsd(dt)); pf('ambiance', () => updateAmbiance(dt, now)); pf('places', () => { updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateVelodrome(dt); updateConcert(dt); updatePort(); updateTram(dt); updateBateaux(dt); updateLampes(dt); updateBus(dt); updateTrafic(dt); }); pf('delivery', () => updateDeliveryHud(dt)); pf('districts', () => { districtUpdate(dt); updateTiers(dt); });
+  watchFrameRate(raw); pf('fx', () => { updateCannonFx(dt); animateKiosque(dt); trottFx(dt); }); pf('facadeLod', () => updateFacadeLod(dt)); pf('streetOsd', () => updateStreetOsd(dt)); pf('ambiance', () => updateAmbiance(dt, now)); pf('places', () => { updateFete(dt); updateFeu(dt); updateLongchamp(dt); updateVelodrome(dt); updateConcert(dt); updatePort(); updateTram(dt); updateBateaux(dt); updateLampes(dt); updateBus(dt); updateTrafic(dt); updateCatalogue(dt); }); pf('delivery', () => updateDeliveryHud(dt)); pf('districts', () => { districtUpdate(dt); updateTiers(dt); });
   if (game.state === 'play') {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1) * (liv.slowT > 0 ? 0.3 : 1); let n = 0;
     pf('physics', () => { while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; } });

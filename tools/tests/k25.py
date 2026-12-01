@@ -1,0 +1,20 @@
+import json
+errs = []; page.on('pageerror', lambda e: errs.append(str(e)))
+await page.goto('http://game.test/index.html?lite=1&grand=1&demo-payant=1&niveau=bb')
+for k in range(80):
+    await page.wait_for_timeout(2000)
+    if await page.evaluate("!!(window.__game && __game.world.city && __game.city.col && __game.world.cityId === 'bb' && document.getElementById('loading').hidden)"): break
+J = lambda s: page.evaluate(f"JSON.stringify({s})")
+print('entered', await J("({ lvl: __game.world.cityId, opts: [...document.querySelectorAll('#level-select optgroup[label=\"Autres villes\"] option')].map((o) => o.textContent + (o.disabled ? ' [off]' : '')), chip: [...document.querySelectorAll('body > p')].filter((p) => !p.hidden && /Essai/.test(p.textContent)).map((p) => p.textContent) })"))
+await page.evaluate("window.requestAnimationFrame = () => 0; window.TT = 1e7; window.pump = (n = 3) => { for (let i = 0; i < n; i++) { TT += 100; __game.frame(TT); } }; __game.startGame(); pump(20)")
+print('flying', await J("({ state: __game.game.state, chip: [...document.querySelectorAll('body > p')].filter((p) => !p.hidden && /Essai/.test(p.textContent)).map((p) => p.textContent) })"))
+await page.evaluate("pump(1300)")
+print('after 2 min', await J("({ state: __game.game.state, card: !!document.querySelector('section[aria-label=\"Fin de l\\'essai gratuit\"]'), text: (document.querySelector('section[aria-label=\"Fin de l\\'essai gratuit\"]') || {}).textContent })"))
+await page.screenshot(path='/home/claude/test/k25-card.png', timeout=120000)
+await page.evaluate("__game.startGame(); pump(3)")
+print('start refused', await J("({ state: __game.game.state, card: !!document.querySelector('section[aria-label=\"Fin de l\\'essai gratuit\"]') })"))
+await page.fill('section[aria-label^=Fin] input', 'abc'); await page.click('section[aria-label^=Fin] button[type=submit]'); await page.wait_for_timeout(200)
+print('bad key', await J("document.querySelector('section[aria-label^=Fin]').textContent.slice(-80)"))
+await page.fill('section[aria-label^=Fin] input', 'CLE-DE-DEMONSTRATION-0123456789'); await page.click('section[aria-label^=Fin] button[type=submit]'); await page.wait_for_timeout(400)
+await page.evaluate("__game.startGame(); pump(30)")
+print('unlocked', await J("({ state: __game.game.state, card: !!document.querySelector('section[aria-label^=Fin]'), chip: [...document.querySelectorAll('body > p')].filter((p) => !p.hidden && /Essai/.test(p.textContent)).length })"), errs)
