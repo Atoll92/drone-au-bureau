@@ -8,7 +8,7 @@ Browser game: fly a drone (or a small plane, or an electric scooter) over a 1:4 
 ## Build, test, publish
 - Build: `python3 build.py --release --out play.html` (concatenates `src/*.js` in the order listed in `build.py`, plus `src/style.css` and `src/body.html`). Without `--release` the build keeps `window.__game`, which the tests need. `--inline` embeds `data/marseille.pack` for a single-file copy.
 - All modules share ONE scope: a new module must prefix its top-level names (a clash breaks the build). Syntax check: extract the `<script type="module">` and run `node --check`.
-- Tests: `tools/tests/run.py <script.py>` (Playwright + headless Chrome with a software renderer; serves the source folder as `http://game.test/`; the harness has to be set up again in a new workspace). `kerr.py` = startup check; `k18.py` = links, loading screen, street search, photo; `k20`–`k26` = trams, boats, lamps, buses, traffic, trial flow (branch), clip; `k27` = touch buttons with emulated touch (office, then the level `marseille`); `k28` = a circuit of one's own and its link (level `marseille`; gate crossings are played by hand, the city draws at a frame every few seconds in the harness); `k29` = the drone's freestyle, each figure staged by hand; `k30` = the wind that pushes (physics stepped by hand). One level per browser run; runs longer than ~9 minutes die.
+- Tests: `tools/tests/run.py <script.py>` (Playwright + headless Chrome with a software renderer; serves the source folder as `http://game.test/`; the harness has to be set up again in a new workspace). `kerr.py` = startup check; `k18.py` = links, loading screen, street search, photo; `k20`–`k26` = trams, boats, lamps, buses, traffic, trial flow (branch), clip; `k27` = touch buttons with emulated touch (office, then the level `marseille`); `k28` = a circuit of one's own and its link (level `marseille`; gate crossings are played by hand, the city draws at a frame every few seconds in the harness); `k29` = the drone's freestyle, each figure staged by hand; `k30` = the wind that pushes (physics stepped by hand); `k31` = dishes and words of the deliveries. One level per browser run; runs longer than ~9 minutes die.
 - Publish: commit on `main`, then `git push origin main` and `git push origin main:gh-pages`. Push every increment.
 
 ## Standing rules from the owner
@@ -26,7 +26,7 @@ The raw data behind the district packs (LiDAR, aerial photos, intermediate files
 
 ## Open work on `main`, in the order last agreed
 1. Load the district asked for first (a link to the Vélodrome still downloads the 44 MB centre before its own district).
-2. Marseille flavour for deliveries; the Vallon des Auffes arch (pipeline work).
+2. The Vallon des Auffes arch (pipeline work). An instant replay after a long throw was on the product list too and is not done.
 3. Real car models: CC-BY low-poly French cars were found on Sketchfab (Renault Clio 1998 by Schafter, Peugeot 206 by elenaisakova248, Peugeot 208 by grunystudio, Renault Mégane I by aleko2144); downloading needs the owner signed in to Sketchfab. They should replace the box cars in both `07-city.js` (parked) and `31-trafic.js`, with credits.
 4. Technical debt: three.js is loaded from a public CDN through the import map (bring it in-house); `levels/` on GitHub Pages will not survive heavy traffic (move to a CDN: needs the owner's account); phones get the small level until Marseille global has been seen to hold on real phones (`TELEPHONE_GRAND` in `25-lien.js`); city building blocks the main thread; textures are not GPU-compressed.
 

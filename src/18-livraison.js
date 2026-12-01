@@ -59,6 +59,22 @@ function livPackage(on) {
   liv.pkg.visible = !!on; if (isCar()) liv.pkg.position.set(0, 0.012, 0.075); else liv.pkg.position.set(0, -0.036, 0);
 }
 
+/* ---- what is in the bag, and what is said on the doorstep: Marseille on the menu and in the mouth
+   A dish that fits the kind of kitchen the order comes from, a word of the street for a long throw, and the customer's own on delivery
+   (quick, on time, late, or the bag in pieces). */
+const LIV_PLATS = {
+  Restaurant: ['une bouillabaisse', 'des pieds paquets', 'un aïoli complet', 'une daube provençale', 'des supions en persillade', 'des alouettes sans tête', 'une soupe au pistou', 'une pizza moitié-moitié'],
+  Snack: ['un cornet de panisses', 'une pizza moitié-moitié', 'un chichi frégi', 'un pan-bagnat', 'une barquette de panisses, sel et poivre'],
+  'Café': ['deux cafés serrés', 'un café serré et son verre d\'eau', 'une noisette et un croissant'],
+  Bar: ['un pastis et sa carafe', 'une mauresque', 'une tomate', 'un perroquet'], Pub: ['un pastis et sa carafe', 'une mauresque', 'une tomate', 'un perroquet'],
+  Glacier: ['deux boules, calisson et lavande', 'un cornet pistache qui fond déjà', 'une glace à la fleur d\'oranger'],
+  Boulangerie: ['des navettes à la fleur d\'oranger', 'une pompe à l\'huile', 'une fougasse aux olives', 'six navettes et une baguette'],
+  'Pâtisserie': ['un colombier', 'des navettes de Saint-Victor', 'un gibassié', 'une tarte tropézienne'], Cuisine: ['le plat du jour', 'une pizza moitié-moitié', 'un cornet de panisses', 'des navettes à la fleur d\'oranger', 'deux cafés serrés'] };
+const LIV_MOTS = {
+  loin: ['T\'es un fada !', 'Oh fan de chichourle !', 'Tarpin loin !', 'Dégun lance comme ça !', 'Mamma mia, ce bras !'], panier: ['Panier !', 'Vé, le lancer !', 'Bien joué, collègue !'], court: ['Largué !', 'Zou, c\'est livré !'],
+  vite: ['« Déjà ? T\'es un chef ! »', '« Encore chaud, merci minot ! »', '« Tarpin rapide ! »'], bien: ['« Merci, collègue ! »', '« Adieu, et merci ! »', '« Impeccable. »'],
+  tard: ['« C\'est froid, peuchère… »', '« Il était temps ! »', '« Tu es passé par Aubagne ? »'], casse: ['« C\'est quoi, cette bouillie ? »', '« Oh, tu l\'as fait tomber ou quoi ? »'] };
+const livPick = (list) => list[(Math.random() * list.length) | 0], livCap = (s) => s[0].toUpperCase() + s.slice(1);
 /* ---- orders */
 function livNewOrder(quiet) {
   const car = isCar(), S = city.col.S, p = drone.pos, X = streetView.ix, A = X.A, na = A.length / 4, R = liv.restos;
@@ -73,8 +89,8 @@ function livNewOrder(quiet) {
   for (let k = 0; k < 400 && from && !to; k++) { const i = (Math.random() * na) | 0, x = A[i * 4] / 2 / S, z = A[i * 4 + 1] / 2 / S, d = Math.hypot(x - from.zone.x, z - from.zone.z) * S; if (d < d0 || d > d1 * (k > 250 ? 2 : 1)) continue; const zn = livStreet(x, z); if (zn) to = { label: livAddress(i), zone: zn }; }
   if (!from || !to) { liv.order = null; liv.state = 'none'; livZone(null); return; }
   const dist = Math.hypot(to.zone.x - from.zone.x, to.zone.z - from.zone.z) * S, route = dist * (car ? 1.35 : 1.08), par = route / (car ? 7.8 : 12.5) + 8, km = route / 1000;
-  liv.lastFrom = from.r || null; liv.order = { from, to, dist, route, par, base: 2.5 + 1.3 * km, tipMax: 2 + 2 * km }; liv.state = 'pick'; liv.hold = 0; liv.t = 0; liv.dmg = 0; livPackage(false); livZone(from.zone, 'pick', from.name);
-  const what = `à livrer : ${to.label} · ${Math.round(route / 10) * 10} m · jusqu'à ${eur((liv.order.base + liv.order.tipMax + 1.5) * livMult())}`;
+  from.plat = livPick(LIV_PLATS[from.kind] || LIV_PLATS.Cuisine); liv.lastFrom = from.r || null; liv.order = { from, to, dist, route, par, base: 2.5 + 1.3 * km, tipMax: 2 + 2 * km }; liv.state = 'pick'; liv.hold = 0; liv.t = 0; liv.dmg = 0; livPackage(false); livZone(from.zone, 'pick', from.name);
+  const what = `${from.plat}, à livrer : ${to.label} · ${Math.round(route / 10) * 10} m · jusqu'à ${eur((liv.order.base + liv.order.tipMax + 1.5) * livMult())}`;
   if (quiet) toast(`Commande : ${from.name} — ${what}`); else { showBanner(`${from.kind} · ${from.name}`, what, 3.2); blip(880, 0.09, 'triangle', 0.16); blip(1175, 0.12, 'triangle', 0.16, 0, 0.1); }
 }
 const livMult = () => 1 + 0.05 * Math.min(5, liv.streak);
@@ -111,7 +127,7 @@ function updateDelivery(h) {
   if (liv.zone) { const U = liv.zone.userData, k = clamp(liv.hold / LIV.HOLD, 0, 1); U.fill.scale.setScalar(Math.max(0.001, k)); }
   if (liv.hold < LIV.HOLD) return;
   liv.hold = 0;
-  if (liv.state === 'pick') { liv.state = 'drop'; liv.t = 0; liv.dmg = 0; livPackage(true); livZone(o.to.zone, 'drop', o.to.label); showBanner('Colis à bord', `${o.to.label} · ${mmss(o.par)} pour le pourboire entier`, 2.4, 'good'); blip(660, 0.08, 'square', 0.12); blip(990, 0.12, 'square', 0.12, 0, 0.09); return; }
+  if (liv.state === 'pick') { liv.state = 'drop'; liv.t = 0; liv.dmg = 0; livPackage(true); livZone(o.to.zone, 'drop', o.to.label); showBanner(`${livCap(o.from.plat)} à bord`, `${o.to.label} · ${mmss(o.par)} pour le pourboire entier`, 2.4, 'good'); blip(660, 0.08, 'square', 0.12); blip(990, 0.12, 'square', 0.12, 0, 0.09); return; }
   livDeliver(0);
 }
 /* the bag is handed over (thrown from `far` metres if it came through the air): the fare falls, and the next order with it */
@@ -121,12 +137,12 @@ function livDeliver(far) {
   if (far) {                                                                       // through the column: the full show
     if (liv.zone) { if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); } liv.ghost = liv.zone; liv.zone = null; liv.ghostT = 1; liv.ghost.userData.sign.visible = false; liv.ghost.userData.fill.scale.setScalar(1); }      // the column stays a moment and flares
     const c = new V3(z.x, z.y + 0.5, z.z), isRec = far > liv.longest + 0.5; liv.longest = Math.max(liv.longest, far);
-    showBanner(far >= 60 ? 'Dans le mille !' : far >= 30 ? 'Panier !' : 'Largué !', `+ ${eur(total)} · lancer de ${Math.round(far)} m${isRec && liv.n > 1 ? ' (record du service)' : ''} · bonus ${eur(bonus)}${f.express ? ' · express' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 3, 'good');
+    showBanner(far >= 50 ? livPick(LIV_MOTS.loin) : far >= 30 ? livPick(LIV_MOTS.panier) : livPick(LIV_MOTS.court), `+ ${eur(total)} · lancer de ${Math.round(far)} m${isRec && liv.n > 1 ? ' (record du service)' : ''} · bonus ${eur(bonus)}${f.express ? ' · express' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 3, 'good');
     burst(fxSpark, c, 90, { speed: 4.2, life: 1.1, size: [0.05, 0.012], c0: [2.2, 1.7, 0.5], c1: [0.4, 1.4, 0.6], drag: 1.6, up: 2.2 }); for (const hgt of [5, 9, 13]) burst(fxSpark, new V3(z.x, z.y + hgt / S, z.z), 50, { speed: 3.4, life: 1.5, size: [0.07, 0.015], c0: [0.7, 2.4, 1.1], c1: [1.8, 1.5, 0.3], drag: 1.1, up: 2.0 });
     burst(fxSpark, new V3(z.x, z.y + 2.5, z.z), 60, { speed: 2.6, life: 1.4, size: [0.04, 0.01], c0: [0.6, 2.2, 1.0], c1: [1.6, 1.4, 0.3], drag: 1.2, up: 3.2 });
     boomLight(c, 7, 3.5); thud(0.35, 0.3, 160, 'lowpass'); [784, 988, 1175, 1568, 1976, 2349].forEach((fr, i) => blip(fr, 0.13, 'triangle', 0.15, 0, i * 0.055)); blip(3136, 0.5, 'sine', 0.09, 0, 0.36); blip(1568, 0.6, 'sine', 0.08, 0, 0.36); drone.shake = Math.max(drone.shake, 0.12);
   } else {
-    showBanner(`+ ${eur(total)}`, `${mmss(liv.t)}${f.express ? ' · express' : f.late > 1.6 ? ' · en retard' : ''} · pourboire ${eur(f.tip + f.express)}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 2.6, f.late > 1.6 ? 'bad' : 'good');
+    showBanner(`+ ${eur(total)}`, `${mmss(liv.t)}${f.express ? ' · express' : f.late > 1.6 ? ' · en retard' : ''} · pourboire ${eur(f.tip + f.express)}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''} · ${livPick(LIV_MOTS[liv.dmg >= 2 ? 'casse' : f.late <= 0.75 ? 'vite' : f.late <= 1.6 ? 'bien' : 'tard'])}`, 3, f.late > 1.6 ? 'bad' : 'good');
     [1319, 1760, 2093].forEach((fr, i) => blip(fr, 0.11, 'triangle', 0.15, 0, i * 0.07)); blip(2637, 0.3, 'sine', 0.1, 0, 0.22);
   }
   if (liv.last || liv.clock <= 0) { livEnd(); return; } livNewOrder(true);
@@ -186,7 +202,7 @@ function updateDeliveryHud(dt) {
   if (liv.over) { step = 'Service terminé'; name = eur(liv.earned); sub = 'K : nouveau service'; }
   else if (!o) { step = 'Aucune commande'; sub = 'pas de restaurant à portée'; }
   else if (liv.state === 'pick') { step = `Retrait · ${o.from.kind}`; name = o.from.name; sub = `puis ${o.to.label} · ${Math.round(Math.hypot(drone.pos.x - o.from.zone.x, drone.pos.z - o.from.zone.z) * S)} m${liv.near ? ' · ralentissez dans la zone' : ''}`; }
-  else { const f = livFare(o, liv.t, liv.dmg); step = liv.last ? 'Dernière course' : 'Livraison'; name = o.to.label; sub = `${mmss(liv.t)} / ${mmss(o.par)} · ${eur(f.total)}${liv.dmg ? ' · colis secoué' : ''}${liv.near ? ' · ralentissez dans la zone' : liv.shot ? ' · colis en vol' : liv.arcOn ? ' · F : lancez !' : ''}`; fill = clamp(liv.t / (o.par * 1.6), 0, 1); tone = f.late <= 0.75 ? 'fast' : f.late <= 1 ? '' : f.late <= 1.6 ? 'slow' : 'late'; }
+  else { const f = livFare(o, liv.t, liv.dmg); step = `${liv.last ? 'Dernière course' : 'Livraison'} · ${o.from.plat}`; name = o.to.label; sub = `${mmss(liv.t)} / ${mmss(o.par)} · ${eur(f.total)}${liv.dmg ? ' · colis secoué' : ''}${liv.near ? ' · ralentissez dans la zone' : liv.shot ? ' · colis en vol' : liv.arcOn ? ' · F : lancez !' : ''}`; fill = clamp(liv.t / (o.par * 1.6), 0, 1); tone = f.late <= 0.75 ? 'fast' : f.late <= 1 ? '' : f.late <= 1.6 ? 'slow' : 'late'; }
   const sig = `${step}|${name}|${sub}|${liv.n}|${liv.earned.toFixed(2)}|${Math.round(fill * 100)}|${tone}`; if (sig === liv.sig) return; liv.sig = sig;
   $('liv-money').textContent = eur(liv.earned); $('liv-n').textContent = `${liv.n} livraison${liv.n > 1 ? 's' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`; $('liv-rec').textContent = liv.best ? `record ${eur(liv.best)}` : '';
   $('liv-step').textContent = step; $('liv-name').textContent = name; $('liv-sub').textContent = sub; $('liv-fill').style.width = `${(fill * 100).toFixed(0)}%`; el.dataset.tone = tone; el.dataset.state = liv.state;
