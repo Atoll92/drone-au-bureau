@@ -44,7 +44,7 @@ async function loadCityData(which = 'marseille', activate = true) {
     const t = new THREE.Texture(await createImageBitmap(new Blob([big && part.paint_m ? part.paint_m : part.paintmask], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...fit(2048) }));
     t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.format = THREE.RedFormat; t.anisotropy = ANISO; t.needsUpdate = true; DD.paint = free(t);
   }
-  await loadFacadePhotos(DD); if (activate) city.data = DD;
+  await loadFacadePhotos(DD); await voituresLoad(); if (activate) city.data = DD;
   return DD;
 }
 
@@ -624,12 +624,18 @@ function buildCity(D, opt = {}) {
     lamps.forEach(([x, z]) => { const gy = groundAt(x, z); segs.push([x, z, x, z, gy, gy + H, 0.09 / S]); });
     // parked cars: body, glasshouse and wheels
     const bodyGeo = new RoundedBoxGeometry(1.75 / S, 0.75 / S, 4.1 / S, 2, 0.18 / S), bodyMat = new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.15 }), cabinGeo = new RoundedBoxGeometry(1.55 / S, 0.6 / S, 2.2 / S, 2, 0.2 / S), cabinMat = new THREE.MeshPhysicalMaterial({ color: 0x1a2028, roughness: 0.08, metalness: 0.2, clearcoat: 1 }), wheelGeo = new THREE.CylinderGeometry(0.32 / S, 0.32 / S, 0.22 / S, 14), wheelMat = flat(0x141414, 0.8, 0);
+    const VK = voitKit(1 / S, false);                                               // the real cars, when their files have come: near the camera the model, far from it the box
     for (const [k, L] of byTile(cars)) { const body = new THREE.InstancedMesh(bodyGeo, bodyMat, L.length), cabin = new THREE.InstancedMesh(cabinGeo, cabinMat, L.length), wheel = new THREE.InstancedMesh(wheelGeo, wheelMat, L.length * 4);
       L.forEach((ci, i) => { const [x, z, yaw, col] = cars[ci], gy = groundAt(x, z); qq.setFromEuler(_e.set(0, yaw, 0)); c3.set(col);
         body.setMatrixAt(i, m4.compose(pp.set(x, gy + 0.62 / S, z), qq, sc.set(1, 1, 1))); body.setColorAt(i, c3);
         const bx = Math.sin(yaw), bz = Math.cos(yaw); cabin.setMatrixAt(i, m4.compose(pp.set(x - bx * 0.2 / S, gy + 1.22 / S, z - bz * 0.2 / S), qq, sc.set(1, 1, 1)));
         let w = 0; for (const fr of [-1.35, 1.35]) for (const sdd of [-0.8, 0.8]) { const wq = new THREE.Quaternion().setFromEuler(_e.set(0, yaw, Math.PI / 2)); wheel.setMatrixAt(i * 4 + w++, m4.compose(pp.set(x + bx * fr / S + bz * sdd / S, gy + 0.32 / S, z + bz * fr / S - bx * sdd / S), wq, sc.set(1, 1, 1))); } });
-      body.castShadow = cabin.castShadow = body.receiveShadow = true; for (const m of [body, cabin, wheel]) { m.computeBoundingSphere(); G.add(m); } tier(body, k, 0, 650); tier(cabin, k, 0, 420); tier(wheel, k, 0, 170); }
+      body.castShadow = cabin.castShadow = body.receiveShadow = true; for (const m of [body, cabin, wheel]) { m.computeBoundingSphere(); G.add(m); }
+      if (!VK) { tier(body, k, 0, 650); tier(cabin, k, 0, 420); tier(wheel, k, 0, 170); continue; }
+      tier(body, k, voit.near, 650); tier(cabin, k, voit.near, 420); tier(wheel, k, 9e8, 9e9);
+      VK.geos.forEach((geo, mi) => { const mine = L.filter((ci) => (ci * 7 + ((ci / 4) | 0)) % VK.geos.length === mi); if (!mine.length) return; const im = new THREE.InstancedMesh(geo, VK.mat, mine.length);
+        mine.forEach((ci, i) => { const [x, z, yaw, col] = cars[ci]; im.setMatrixAt(i, m4.compose(pp.set(x, groundAt(x, z), z), qq.setFromEuler(_e.set(0, yaw + (ci % 2 ? Math.PI : 0), 0)), sc.set(1, 1, 1))); im.setColorAt(i, c3.setRGB(voitPaint(col), 0, 0)); });
+        im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); G.add(im); tier(im, k, 0, voit.near); }); }
     cars.forEach(([x, z, yaw]) => { const gy = groundAt(x, z), bx = Math.sin(yaw), bz = Math.cos(yaw); segs.push([x - bx * 1.8 / S, z - bz * 1.8 / S, x + bx * 1.8 / S, z + bz * 1.8 / S, gy, gy + 1.5 / S, 0.82 / S]); });
     city.cars = cars.map(([x, z, yaw]) => [x, z, yaw, groundAt(x, z), -9]); city.carGrid = new Map(); city.cars.forEach((c, i) => { const k = Math.floor(c[1] / 1.2) * 8192 + Math.floor(c[0] / 1.2), L = city.carGrid.get(k); if (L) L.push(i); else city.carGrid.set(k, [i]); });   // for the scooter: cars to clear, cars to brush
     city.furniture = { lamps: lamps.length, cars: cars.length }; }
