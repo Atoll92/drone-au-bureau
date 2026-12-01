@@ -2,11 +2,12 @@
    Tracks, lines and stops as OpenStreetMap has them (levels/global/tram.json, built by tools/pipeline/tram/mktram.py): T1 Noailles – Les Caillols,
    T2 Arenc Le Silo – La Blancarde, T3 Gèze – La Gaye (with the 2026 extensions). Each direction of each line is one path along its own track.
    What is drawn: the rails and their bed, the contact wire and its poles, a platform and a shelter at every stop, and the trams themselves:
+   (headways from the RTM timetable of winter 2026-27: T1 7 min 30, T2 and T3 5 min 30)
    seven-module sets, 42.5 m long, that follow the track module by module, slow down in the curves, stop at every station and ring when they leave.
    They run the whole lines, so they come and go at the edges of the map as the real ones would. Marseille global only.
    Units: the data is in metres in the axes of the first district; the scene is in metres / S. Heights come from the ground of whichever
    district is built under each stretch, so a stretch appears with its district and goes with it. */
-const TRAM = { url: 'levels/global/tram.json', vmax: 11.5, acc: 0.95, brk: 1.15, dwell: 20, lay: 50, headway: { T1: 300, T2: 240, T3: 330 }, mods: [6.9, 5.4, 5.4, 5.4, 5.4, 5.4, 6.9], gap: 0.33, wid: 2.4, step: 2 };
+const TRAM = { url: 'levels/global/tram.json', vmax: 11.5, acc: 0.95, brk: 1.15, dwell: 20, lay: 50, headway: { T1: 450, T2: 330, T3: 330 }, mods: [6.9, 5.4, 5.4, 5.4, 5.4, 5.4, 6.9], gap: 0.33, wid: 2.4, step: 2 };
 const tram = { key: '', data: null, loading: false, failed: false, root: null, parts: [], seen: [], t: 0, lines: [], mid: null, cab: null, panto: null, mats: [], boxes: [], labels: new Map(), shared: null, n: 0 };
 const _trm = new THREE.Matrix4(), _trq = new THREE.Quaternion(), _tre = new THREE.Euler(), _trp = new V3(), _trs = new V3(1, 1, 1), _tr0 = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -80,7 +81,7 @@ function tramBuild() {
     for (let k = P.n - 2; k >= 0; k--) P.v[k] = Math.min(P.v[k], Math.sqrt(P.v[k + 1] * P.v[k + 1] + 2 * TRAM.brk * 0.8 * TRAM.step));
     const tl = TRAM.mods.reduce((a, b) => a + b, 0) + TRAM.gap * (TRAM.mods.length - 1); P.Ys = new Float32Array(P.n).fill(NaN); P.stops = (Ld.stops || []).map(([n, s]) => ({ n, s: clamp(s, tl / 2 + 0.5, P.len - tl / 2 - 0.5) }));
     if (!P.stops.length || P.stops[P.stops.length - 1].s < P.len - 30) P.stops.push({ n: '', s: P.len - tl / 2 - 1, end: true }); else P.stops[P.stops.length - 1].end = true;
-    const sp = (TRAM.headway[Ld.ref] || 300) * 4.6, n = Math.max(1, Math.round(P.len / sp)); P.cars = [];
+    const sp = (TRAM.headway[Ld.ref] || 330) * 4.0, n = Math.max(1, Math.round(P.len / sp)); P.cars = [];
     for (let i = 0; i < n; i++) { const s = (i + 0.5 + ((T.lines.length * 0.37) % 1) * 0.5) * P.len / n % P.len; P.cars.push({ s, v: 0, wait: 0, next: tramNext(P, s), vis: false, dist: 1e9 }); }
     T.lines.push(P);
   }

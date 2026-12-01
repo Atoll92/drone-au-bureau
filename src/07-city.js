@@ -11,12 +11,12 @@ async function loadCityData(which = 'marseille', activate = true) {
   city.packs = city.packs || {};
   if (city.packs[which]) return activate ? (city.data = city.packs[which]) : city.packs[which];
   let gz;
-  if (which === 'marseille') {                                             // the home level travels inside the page
-    const el = document.getElementById('data-marseille'); if (!el) throw new Error('données absentes');
+  const el = which === 'marseille' ? document.getElementById('data-marseille') : null;
+  if (el) {                                                                // a single-file build carries the home level inside the page
     const b64 = el.textContent.trim(), bin = atob(b64); gz = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) gz[i] = bin.charCodeAt(i);
   } else {                                                                 // the larger ones are fetched from beside it
-    const r = await fetch(`levels/${which}/city.pack`); if (!r.ok) throw new Error(`levels/${which}/city.pack : ${r.status}`);
+    const url = which === 'marseille' ? 'data/marseille.pack' : `levels/${which}/city.pack`, r = await fetch(url); if (!r.ok) throw new Error(`${url} : ${r.status}`);
     if (r.body && r.body.getReader) {                                      // read in pieces, so that the loading screen can say how far it is
       const rd = r.body.getReader(), parts = [], total = +r.headers.get('content-length') || 0; let got = 0;
       for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; loadBytes(which, got, total); }
@@ -118,12 +118,13 @@ function groundLayers(mat, mask, span, paint) {
    beside the page. A page that does not load (file opened from disk, offline) leaves its walls to the facade library. */
 async function loadFacadePhotos(D) {
   const P = D.head.photo; if (!P || !D.photo) return;
-  await Promise.all(P.pages.map(async (file, i) => {
+  let next = 0; const one = async () => { for (;;) { const i = next++; if (i >= P.pages.length) return; const file = P.pages[i];      // eight at a time: sixty requests at once starve everything else the level is fetching
     try {
       const r = await fetch(P.dir + file); if (!r.ok) throw new Error(r.status);
       const lite = LITE && P.lod, t = new THREE.Texture(await createImageBitmap(await r.blob(), lite ? { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'medium' } : {})); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO; t.needsUpdate = true; if (lite) t.onUpdate = () => { try { t.image.close?.(); } catch { /* gone */ } t.onUpdate = null; }; D.photoTex[i] = t;
     } catch (e) { console.warn('façades photo', file, e.message); }
-  }));
+  } };
+  await Promise.all(Array.from({ length: 8 }, one));
   D.photoHi = new Map(); D.photoBusy = false;
 }
 /* Large levels keep a small copy of every atlas page and fetch the full one for the districts round the drone (three at most). */
@@ -453,7 +454,7 @@ function buildCity(D, opt = {}) {
     geo.setAttribute('uv1', new THREE.Float32BufferAttribute(o.u2, 2));
     // the photo carries its own light and shade: part of it glows so that the shaded side of a street does not go black, and the
     // plaster grain of the library (second UV set, in metres) gives the sun something to catch when the drone is close
-    const grain = city.tex.blind.normalMap.clone(); grain.channel = 1; grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.needsUpdate = true;
+    const grain = city.tex.blind.normalMap.clone(); grain.userData = { own: true }; grain.channel = 1;                    // its own copy: let go with the district grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.needsUpdate = true;
     const m = new THREE.MeshStandardMaterial({ map: D.photoTex[pg], roughness: 0.92, metalness: 0, color: 0xd8d8d8, emissive: 0xffffff, emissiveMap: D.photoTex[pg], emissiveIntensity: 0.22, normalMap: grain, normalScale: new THREE.Vector2(0.55, 0.55) });
     ambWindows(m, null, 0.16); addTiled(G, geo, m, true, true, BT, hg); city.photoMesh[pg] = { material: m };
   });

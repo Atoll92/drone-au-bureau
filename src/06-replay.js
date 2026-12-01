@@ -101,7 +101,7 @@ function updateReplay(dt) {
 
 /* ---- director */
 function clearView(a, b) {
-  const n = Math.max(2, Math.ceil(a.distanceTo(b) / 0.08));
+  const n = Math.min(500, Math.max(2, Math.ceil(a.distanceTo(b) / 0.08)));
   for (let s = 1; s < n; s++) { const f = s / n; if (pointBlocked(lerp(a.x, b.x, f), lerp(a.y, b.y, f), lerp(a.z, b.z, f))) return false; }
   return true;
 }
@@ -180,7 +180,7 @@ function pickShot() {
   if (hunting && last !== 'dog') order.push('dog');
   const pass = rp.passes.find((p) => p.t > t + 0.7 && p.t < t + 2.8);
   if (pass && last !== 'gate' && Math.random() < 0.6) order.push('gate');
-  const pool = [['flyby', 2.6], ['crane', 1.1], ['side', 1.3], ['corner', 1], ['orbit', 1], ['chase', 1.2], ['lead', 1], ['onboard', 0.55]].filter((e) => e[0] !== last);
+  const pool = [['flyby', 2.6], ['crane', 1.1], ['side', 1.3], ['corner', 1], ['orbit', 1], ['chase', 1.2], ['lead', 1], ['onboard', 0.55]].filter((e) => e[0] !== last && !(world.city && e[0] === 'corner'));      // a city has no room corner to shoot from: the search for one cost long rays for nothing
   while (pool.length) { let r = Math.random() * pool.reduce((a, e) => a + e[1], 0), i = 0; while (i < pool.length - 1 && (r -= pool[i][1]) > 0) i++; order.push(pool.splice(i, 1)[0][0]); }
   order.push('chase');
   if (drone.vel.lengthSq() > 0.2) rp.dir.copy(drone.vel).setY(0).normalize();

@@ -6,7 +6,7 @@ const FETE = { x: 915, y: 1432, fx: -0.85, fy: -0.52, R: 250, bpm: 135, lead: 0.
 const fete = { key: '', g: null, mats: null, pos: new V3(), uni: { uBeat: { value: 0 } }, buf: null, src: null, gain: null, lp: null, pan: null, loading: false, failed: false, t0: 0, lamps: [], beams: [], stacks: [], dj: null, said: -1e9, beat: 0 };
 function buildFete() {
   const on = world.city && !world.monde && (world.cityId === 'bb' || world.cityId === 'global') && city.data && city.data.head.half >= 1650, key = on ? world.cityId : '';
-  if (key === fete.key) return; fete.key = key;
+  if (key === fete.key) return; if (key && dist.list && dist.cur !== 0) return; fete.key = key;                         // placed on the ground of the first district: wait until it is the active one
   if (fete.g) { disposeTree(fete.g); scene.remove(fete.g); fete.g = null; } feteStop(); fete.lamps.length = 0; fete.beams.length = 0; fete.stacks.length = 0; if (!key) return;
   const S = city.col.S, sx = FETE.x / S + city.off.x, sz = -FETE.y / S + city.off.z, y0 = citySurf(sx, sz), G_ = fete.g = new THREE.Group(), fl = Math.hypot(FETE.fx, FETE.fy), fx = FETE.fx / fl, fz = -FETE.fy / fl;
   fete.pos.set(sx, y0 + 0.4, sz); G_.position.set(sx, y0, sz); G_.rotation.y = Math.atan2(fx, fz); scene.add(G_);            // local +Z looks at the crowd
@@ -109,7 +109,7 @@ const FEU = { x: 649, y: -264, R: 3.4, H: 15 }, FEU_M = { url: 'levels/bb/plaine
 const feu = { key: '', g: null, buf: null, src: null, gain: null, lp: null, pan: null, loading: false, failed: false, t0: 0, beat: 0, said: -1e9, pos: new V3(), uni: { uTime: amb.uni.uTime, uPower: { value: 1 } }, glow: null, show: 0, next: 0, finale: false, pts: null, n: 7000, head: 0, P: null, V: null, C: null, B: null, L: null, live: 0, rockets: [], crack: 0, cool: 0 };
 function feuOn() { return world.city && !world.monde && (world.cityId === 'bb' || world.cityId === 'global') && city.data && city.data.head.half >= 1650; }
 function buildFeu() {
-  const key = feuOn() ? world.cityId : ''; if (key === feu.key) return; feu.key = key;
+  const key = feuOn() ? world.cityId : ''; if (key === feu.key) return; if (key && dist.list && dist.cur !== 0) return; feu.key = key;
   if (feu.g) { disposeTree(feu.g); scene.remove(feu.g); feu.g = null; } feteStop(feu); if (feu.pts) feu.pts.visible = false; feu.show = 0; feu.rockets.length = 0; feu.rings = null; feu.cmats = null; if (!key) return;
   const S = city.col.S, u = 1 / S, x = FEU.x / S + city.off.x, z = -FEU.y / S + city.off.z, y = world.groundAt(x, z), G_ = feu.g = new THREE.Group(); G_.position.set(x, y, z); feu.pos.set(x, y, z); scene.add(G_);
   // the pyre: logs leaning on each other, pallets at the foot
