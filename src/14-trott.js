@@ -190,7 +190,7 @@ function trottFx(dt) {
   }
   const on = isCar() && (game.state === 'play' || game.state === 'replay'); T.pts.visible = on;
   trottPads(); trottSardines(); if (sard.mesh) sard.mesh.visible = on;
-  const sty = $('style'), showSty = isCar() && game.state === 'play'; if (sty.hidden === showSty) sty.hidden = !showSty;
+  const sty = $('style'), showSty = (isCar() || freeOn()) && game.state === 'play'; if (sty.hidden === showSty) sty.hidden = !showSty;
   if (game.state === 'play') { if (game.time < T.runT - 0.5) { T.style = 0; T.combo = 0; $('style-pts').textContent = '0'; $('style-what').textContent = ''; $('style-combo').textContent = ''; } T.runT = game.time; }
   const hud = $('turbo'); if (hud.hidden !== !(isCar() && game.state === 'play')) hud.hidden = !(isCar() && game.state === 'play');
   if (!on) return;
