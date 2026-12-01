@@ -21,6 +21,9 @@ for col, ids in seqs.items():
             sel = [j for j in range(max(0, i - 6), min(len(ids), i + 7)) if good[j]]; mx, my, mh = (np.median(sx[sel]), np.median(sy[sel]), np.median(dh[sel])) if len(sel) >= 2 else (0, 0, 0)
             r.update(x=r['x0'] + float(mx), y=r['y0'] + float(my), head=r['az0'] + float(mh), smoothed=True); nsm += 1
         continue
+    if 'built' in R[ids[0]]:                                                 # fitted on the built side of the skyline only (reg9.py, BUILT=1): that cost has its own scale, 1.4 to 3 for the fits that looked right
+        for k in ids: R[k]['ok'] = bool(R[k]['cost'] < 3.3); R[k]['tilt_use'] = [med[col], 0.0]
+        continue
     w = np.array([1.0 if R[k]['cost'] < 3.5 else 0.0 for k in ids])
     for i, k in enumerate(ids):
         r = R[k]; r['tilt_use'] = [med[col], 0.0]; j0, j1 = max(0, i - 4), min(len(ids), i + 5); sel = [j for j in range(j0, j1) if j != i and w[j] > 0]
