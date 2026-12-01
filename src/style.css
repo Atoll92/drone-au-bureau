@@ -37,6 +37,8 @@ button:focus-visible,label:focus-within{outline:2px solid var(--gate);outline-of
 .osd-row{font-size:clamp(13px,1.9vw,17px)}
 .osd-row b{font-weight:400;color:var(--gate)}
 #osd-dog{color:var(--dog)}
+#osd-wind i{display:inline-block;font-style:normal;width:1.1em;text-align:center}
+#osd-wind.hot{color:var(--gate)}
 #osd-dog.hot{color:var(--bad)}
 .osd-btns{display:flex;gap:6px;pointer-events:auto;flex-wrap:wrap;justify-content:flex-end}
 .osd-btns button{font-family:var(--font-osd);font-size:13px;letter-spacing:.06em;text-transform:uppercase;

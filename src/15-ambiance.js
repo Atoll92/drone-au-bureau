@@ -274,6 +274,6 @@ function updateAmbiance(dt, now) {
   // sounds
   const A = audio.ctx ? ambAudio() : null;
   if (A) { const on = active && (game.state === 'play' || game.state === 'replay') && !settings.muted ? 1 : 0, t = audio.ctx.currentTime, s = P.sound || {}, inside = world.monde && drone.pos.y < city.off.y - 1 ? 0.25 : 1;
-    A.cicadas.gain.setTargetAtTime(on * (s.cicadas || 0) * 0.035 * inside, t, 0.4); A.wind.gain.setTargetAtTime(on * (s.wind || 0) * 0.5 * inside, t, 0.4); A.rain.gain.setTargetAtTime(on * (s.rain || 0) * 0.16 * inside, t, 0.4); A.crickets.gain.setTargetAtTime(on * (s.crickets || 0) * 0.012 * inside, t, 0.4);
+    A.cicadas.gain.setTargetAtTime(on * (s.cicadas || 0) * 0.035 * inside, t, 0.4); A.wind.gain.setTargetAtTime(on * (s.wind || 0) * 0.5 * inside * ventLoud(), t, 0.4); A.rain.gain.setTargetAtTime(on * (s.rain || 0) * 0.16 * inside, t, 0.4); A.crickets.gain.setTargetAtTime(on * (s.crickets || 0) * 0.012 * inside, t, 0.4);
     if (on && s.gulls && (amb.gulls || (amb.flock && amb.flock.visible)) && (amb.gullT -= dt) <= 0) { amb.gullT = rand(5, 13) / s.gulls; const f = rand(1500, 2100), n = 2 + ((Math.random() * 3) | 0); for (let i = 0; i < n; i++) blip(f * (1 - i * 0.05), 0.28, 'sawtooth', 0.016, -f * 0.42, i * 0.3, 0.9); } }
 }
