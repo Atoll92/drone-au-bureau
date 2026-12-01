@@ -60,13 +60,26 @@ function buildMucem(M, g, K) {
   roof(-s, s, -s, hz0); roof(-s, s, hz1, s); roof(-s, hx0, hz0, hz1); roof(hx1, s, hz0, hz1);
   for (const [bx, bz, bw, bd] of [[(hx0 + hx1) / 2, hz0, hx1 - hx0, 0.3], [(hx0 + hx1) / 2, hz1, hx1 - hx0, 0.3], [hx0, (hz0 + hz1) / 2, 0.3, hz1 - hz0], [hx1, (hz0 + hz1) / 2, 0.3, hz1 - hz0]]) box(g, bw, 2.2, bd, bx, H - 2.2, bz, conc);
 }
-function buildVillaMed(M, g, K) {                                            // the Villa Méditerranée: a white C, its top floor thrown 36 m out over a basin
+function cosquerSign(wM, hM) {                                               // the glazed side of the upright part: greenish glass in tall panes, the name of the museum it houses in thin white letters
+  const ppm = 12, c = newCanvas(Math.round(wM * ppm), Math.round(hM * ppm)), x = c.getContext('2d'), W = c.width, H = c.height;
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#5f7f7c'); g.addColorStop(0.55, '#3e5a5b'); g.addColorStop(1, '#24393d'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  for (let u = 0; u < wM; u += 1.5) { const v = Math.random(); x.fillStyle = `rgba(${150 + v * 60 | 0},${185 + v * 40 | 0},${180 + v * 40 | 0},${0.04 + v * 0.1})`; x.fillRect(u * ppm, 0, 1.5 * ppm, H); }
+  x.fillStyle = 'rgba(16,24,26,0.85)'; for (let u = 1.5; u < wM; u += 1.5) x.fillRect(u * ppm - 1, 0, 2, H); for (let v = 3.4; v < hM; v += 3.4) x.fillRect(0, H - v * ppm - 1.5, W, 3);
+  const fs = Math.min(H * 0.34, W * 0.2); x.fillStyle = '#f4f3ee'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.font = `300 ${fs}px Barlow, "Helvetica Neue", Arial, sans-serif`;
+  x.save(); x.translate(W / 2, H * 0.36); x.scale(0.82, 1.5); x.fillText('cosquer', 0, 0); x.restore();
+  x.font = `600 ${fs * 0.2}px Barlow, "Helvetica Neue", Arial, sans-serif`; try { x.letterSpacing = `${fs * 0.07}px`; } catch { /* older browsers: plain spacing */ } x.fillText('MÉDITERRANÉE', W / 2, H * 0.36 + fs * 0.42);
+  const t = toTex(c, true, false); t.anisotropy = ANISO;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.16, metalness: 0.25, envMapIntensity: 1.1 });
+}
+function buildVillaMed(M, g, K) {                                            // the Villa Méditerranée: a white C, its top floor thrown 36 m out over a basin, towards the open sea (north-north-west); +X is that way
   const { std, mk, box, capsule } = K, H = M.top - M.base, L = M.len, W = M.wid, back = Math.min(24, L * 0.4), th = 5.6;
   const white = std(0xf1f0ea, 0.55), gl = mucemGlass(L - 6, 1.9, 1, { base: '#18222b' }), tip = mucemGlass(W - 5, 3.4, 1, { base: '#1d2a34' }), hall = mucemGlass(W - 8, 6.5, 1, { base: '#1f2b33' });
   box(g, back, H, W, -L / 2 + back / 2, 0, 0, white);                                                                 // the upright part, landward
   box(g, L, th, W, 0, H - th, 0, white);                                                                              // the flying floor
   box(g, L - 6, 1.9, W + 0.16, 0, H - th + 1.9, 0, [white, white, white, white, gl, gl]); box(g, 0.2, 3.4, W - 5, L / 2 + 0.02, H - th + 1.1, 0, [tip, tip, white, white, white, white]);
   box(g, 8, 6.5, W - 8, -L / 2 + back + 4, 0, 0, [hall, hall, white, white, hall, hall]);                             // the glazed hall under the overhang
+  box(g, back - 1.2, H - 1.4, 0.2, -L / 2 + back / 2, 0.5, -W / 2 - 0.06, [white, white, white, white, white, cosquerSign(back - 1.2, H - 1.4)]);      // the glass side that looks at the MUCEM, with the sign of the Cosquer cave museum
+  const slot = std(0x1c2228, 0.3, 0.2); for (const [y, z0, z1] of [[H * 0.74, -W * 0.36, W * 0.02], [H * 0.56, -W * 0.3, W * 0.32], [H * 0.38, -W * 0.38, -W * 0.1], [H * 0.38, W * 0.04, W * 0.36], [H * 0.2, -W * 0.2, W * 0.18]]) box(g, 0.14, 0.85, z1 - z0, -L / 2 - 0.03, y, (z0 + z1) / 2, slot);      // the slot windows of the landward end
   const wat = new THREE.MeshStandardMaterial({ color: 0x1f6f7c, roughness: 0.07, metalness: 0.15, envMapIntensity: 1.3 }), basin = mk(g, new THREE.PlaneGeometry(L - back - 6, W + 6), wat, (back + 8) / 2 - 1, 0.35, 0); basin.rotation.x = -Math.PI / 2;
   box(g, L - back - 5, 0.5, W + 7, (back + 8) / 2 - 1, -0.25, 0, std(0xc9c6bd, 0.9));
   for (const z of [-W / 2 + 6.8, -W / 6 + 2.2, W / 6 - 2.2, W / 2 - 6.8]) capsule(M, -L / 2 + 6.8, z, -L / 2 + back - 6.8, z, -1, H + 0.3, 7);

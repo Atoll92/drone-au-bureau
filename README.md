@@ -1,4 +1,6 @@
-# Drone au bureau
+# Tarpin Haut
+
+*« Tarpin », à Marseille : très, beaucoup. Le jeu s'est d'abord appelé « Drone au bureau », d'où le nom du dépôt.*
 
 Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une trottinette électrique à piloter dans des lieux réels.
 
@@ -7,6 +9,10 @@ Jeu d'arcade jouable dans le navigateur : un drone, un petit avion ou une trotti
 [![Un drone devant le MUCEM et le fort Saint-Jean](landing/partage.jpg)](https://atoll92.github.io/drone-au-bureau/)
 
 Marseille y est reconstruite d'après les données ouvertes (IGN, OpenStreetMap, Panoramax) : 51 000 immeubles et autant d'arbres sur 20 km², du Vieux-Port au Vélodrome.
+
+**Tramways** (`src/27-tram.js`, `levels/global/tram.json`) : les voies, les lignes et les arrêts viennent d'OpenStreetMap (extrait du 30 novembre 2026, © les contributeurs d'OpenStreetMap, ODbL), convertis par `tools/pipeline/tram/mktram.py` : T1 Noailles – Les Caillols, T2 Arenc Le Silo – La Blancarde, T3 Gèze – La Gaye avec les prolongements ouverts en janvier 2026. Chaque sens de chaque ligne est un chemin le long de sa propre voie ; les rames (sept caisses, 42,5 m, livrée blanche à bandeau de bois) le suivent caisse par caisse, ralentissent dans les courbes, s'arrêtent à chaque station et sonnent au départ. Rails, fil de contact, poteaux, quais et abris sont posés sur le sol de chaque quartier quand il se construit.
+
+**Paquebot** (`src/26-port.js`) : un navire de croisière inventé, le *Massalia* (228 m), est amarré au quai nord-ouest du J4, derrière la Villa Méditerranée ; la Villa elle-même a été retournée (son porte-à-faux regarde le large) et porte l'enseigne du musée Cosquer.
 
 **Liens directs** (`src/25-lien.js`) : l'adresse du jeu peut dire où commencer. `play.html?lieu=vieux-port` (ou `mucem`, `bonne-mere`, `velodrome`, `vallon-des-auffes`, `plages-du-prado`, `cite-radieuse`, `longchamp`, `panier`, `la-plaine`…), ou `play.html?niveau=global&d=x,z` pour un point précis, avec `&ciel=mistral|doree|jour|aube|orage|nuit` pour le ciel du premier vol. Dans le menu, « Partager ce lieu » copie le lien de l'endroit où l'on se trouve ; sur la carte de départ, un champ cherche parmi les 1 146 rues de la carte (`levels/maps/global-rues.json`, construit par `tools/pipeline/maps/mkrues.py`) ; la touche O enregistre une photo de la vue, signée du nom de la rue. Sur téléphone, un lien vers la grande carte ouvre pour l'instant le petit niveau de la rue d'Italie (`TELEPHONE_GRAND` dans `src/25-lien.js`).
 

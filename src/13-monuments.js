@@ -62,7 +62,8 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
     if (M.type === 'tour') { buildTour(M, g, { std, mk, box, cyl, wall, faces, S }); place(g, M); continue; }
     if (M.type === 'pharo') { buildPharo(M, g, { std, mk, box, cyl, wall, faces, prism, capsule, S }); place(g, M); continue; }
     if (M.type === 'mucem') { buildMucem(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
-    if (M.type === 'villamed') { buildVillaMed(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
+    if (M.type === 'villamed') { if (!M.turned) { M.ax = [-M.ax[0], -M.ax[1]]; M.turned = true; }      // the footprint was measured with the overhang landward: it points out to sea
+      buildVillaMed(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
     if (M.type === 'passerelle') { buildPasserelle(M, g, { std, mk, box, cyl, capsule, S }); place(g, M); continue; }
     if (M.type === 'longchamp') { buildLongchamp(M, g, { std, mk, box, cyl, wall, faces, capsule, world, S }); place(g, M); continue; }
     if (M.type === 'reformes') {

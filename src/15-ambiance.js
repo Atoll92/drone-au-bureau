@@ -147,7 +147,7 @@ function buildGulls(G, centres, S) {
   amb.gulls = gullMesh(cen, par, S); G.add(amb.gulls);
 }
 const _gullC = new THREE.Color();
-const FLOCK = { n: 90, wrap: 100, low: 12, high: 70 };            // metres: the square they wrap in round the eye (half side), their heights above the ground under it
+const FLOCK = { n: 45, wrap: 100, low: 12, high: 70 };            // metres: the square they wrap in round the eye (half side), their heights above the ground under it
 function updateFlock(dt, P) {
   const on = !!world.city && !world.monde && !!city.col && !P.stars && !P.storm; if (!on) { if (amb.flock) amb.flock.visible = false; return; }
   const S = city.col.S;

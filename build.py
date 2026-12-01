@@ -4,16 +4,17 @@ css = (src/'style.css').read_text()
 body = (src/'body.html').read_text()
 import base64
 pack = base64.b64encode((src.parent/'data'/'marseille.pack').read_bytes()).decode()
-js = '\n'.join((src/f).read_text() for f in ['01-core.js','01b-art.js','01c-physics.js','01d-room.js','02-drone.js','03-dog.js','05-fx.js','06-replay.js','07-city.js','08-place.js','09-cannon.js','10-monde.js','11-landmarks.js','12-streets.js','13-monuments.js','14-trott.js','15-ambiance.js','16-fete.js','17-longchamp.js','18-livraison.js','19-mucem.js','20-districts.js','21-velodrome.js','22-sud.js','23-depart.js','24-concert.js','25-lien.js','04-game.js'])
+js = '\n'.join((src/f).read_text() for f in ['01-core.js','01b-art.js','01c-physics.js','01d-room.js','02-drone.js','03-dog.js','05-fx.js','06-replay.js','07-city.js','08-place.js','09-cannon.js','10-monde.js','11-landmarks.js','12-streets.js','13-monuments.js','14-trott.js','15-ambiance.js','16-fete.js','17-longchamp.js','18-livraison.js','19-mucem.js','20-districts.js','21-velodrome.js','22-sud.js','23-depart.js','24-concert.js','25-lien.js','26-port.js','27-tram.js','04-game.js'])
 html = f"""<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Marseille à vol de drone · Drone au bureau</title>
+<title>Tarpin Haut · Marseille à vol de drone</title>
 <meta name="description" content="Pilotez un drone au-dessus de Marseille dans votre navigateur : 51 000 immeubles reconstruits d'après les données ouvertes, du Vieux-Port au Vélodrome. Cherchez votre rue et décollez. Gratuit, sans installation.">
 <meta name="theme-color" content="#0b0e12">
-<meta property="og:title" content="Marseille à vol de drone">
+<meta property="og:title" content="Tarpin Haut · Marseille à vol de drone">
+<meta property="og:site_name" content="Tarpin Haut">
 <meta property="og:description" content="Cherchez votre rue, décollez : tout Marseille en 3D dans le navigateur, du Vieux-Port au Vélodrome. Gratuit, sans installation.">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fr_FR">

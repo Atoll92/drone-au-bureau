@@ -1,6 +1,7 @@
 /* ------------------------------------------------------------------ links to a place, street search, photos, the loading screen
    What makes a flight worth passing on: an address that opens the game in a given street (?niveau=global&d=x,z, or ?lieu=vieux-port),
    a search of the street names on the start map, and a photo of the view signed with the name of the street. */
+const MARQUE = 'Tarpin Haut';                                         // the name of the game: « tarpin », Marseille for « very »
 const SITE = 'atoll92.github.io/drone-au-bureau';                    // printed on the photos
 const LIEUX = [                                                      // slug, name, x, z (level axes of « Marseille global », game units)
   ['vieux-port', 'Vieux-Port', -83, 75.8], ['mucem', 'MUCEM · fort Saint-Jean', -331.6, 45.8], ['bonne-mere', 'Notre-Dame de la Garde', -140.6, 389], ['velodrome', 'Stade Vélodrome', 337.5, 747.1],
@@ -40,8 +41,8 @@ function lienHere() {
 }
 function placeName(x, z) { if (!world.city) return ''; const o = city.off, st = streetAt(x - o.x, z - o.z), L = dist.list; return [st, L ? L[dist.cur].name.split(' · ')[0] : ''].filter(Boolean).join(', '); }
 async function lienShare() {
-  if (!departOk()) return; const { url, where } = lienHere(), text = where ? `Viens voler ici : ${where}, Marseille.` : 'Viens voler au-dessus de Marseille.';
-  if (navigator.share && window.matchMedia?.('(pointer: coarse)').matches) { try { await navigator.share({ title: 'Marseille à vol de drone', text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  if (!departOk()) return; const { url, where } = lienHere(), text = where ? `Viens voler tarpin haut : ${where}, Marseille.` : 'Viens voler tarpin haut au-dessus de Marseille.';
+  if (navigator.share && window.matchMedia?.('(pointer: coarse)').matches) { try { await navigator.share({ title: MARQUE, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(url); toast('Lien copié : il ouvre le jeu ici' + (where ? ' (' + where + ')' : '')); }
   catch { scanStatus('Lien de ce lieu : ' + url); }
 }
@@ -87,18 +88,18 @@ function photoTake() {                                               // called s
     const g = cv.getContext('2d'), u = h / 1080, P = game.state === 'replay' ? camera.position : drone.pos, where = placeName(P.x, P.z), st = where.split(', ')[0].replace(/^\d+\s*(bis|ter|[a-c])?\s+/i, '');                // the plate bears the street, not the house number
     g.drawImage(canvas, 0, 0, w, h);
     const sh = g.createLinearGradient(0, h - 190 * u, 0, h); sh.addColorStop(0, 'rgba(8,14,20,0)'); sh.addColorStop(1, 'rgba(8,14,20,.62)'); g.fillStyle = sh; g.fillRect(0, h - 190 * u, w, 190 * u);
-    const name = (world.city ? st || where || 'Marseille' : world.name || 'Drone au bureau').toUpperCase(), pad = 34 * u, ph = 78 * u; g.font = `800 ${46 * u}px "Big Shoulders Display","Arial Narrow",sans-serif`; g.textBaseline = 'middle';
+    const name = (world.city ? st || where || 'Marseille' : world.name || MARQUE).toUpperCase(), pad = 34 * u, ph = 78 * u; g.font = `800 ${46 * u}px "Big Shoulders Display","Arial Narrow",sans-serif`; g.textBaseline = 'middle';
     const pw = Math.min(w - 2 * pad, g.measureText(name).width + 56 * u), x0 = pad, y0 = h - pad - ph - 30 * u, rr = (x, y, a, b, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + a, y, x + a, y + b, r); g.arcTo(x + a, y + b, x, y + b, r); g.arcTo(x, y + b, x, y, r); g.arcTo(x, y, x + a, y, r); g.closePath(); };
     rr(x0, y0, pw, ph, 7 * u); g.fillStyle = '#17408b'; g.fill(); rr(x0 + 6 * u, y0 + 6 * u, pw - 12 * u, ph - 12 * u, 3 * u); g.lineWidth = 2.2 * u; g.strokeStyle = '#f3efe4'; g.stroke();
     g.fillStyle = '#f3efe4'; g.fillText(name, x0 + 28 * u, y0 + ph / 2 + 2 * u, pw - 56 * u);
     g.font = `${19 * u}px "Share Tech Mono",ui-monospace,Menlo,monospace`; g.fillStyle = 'rgba(243,239,228,.92)';
-    g.fillText((world.city ? 'Marseille à vol de drone · ' : '') + SITE, x0 + 2 * u, h - pad - 4 * u, w - 2 * pad);
+    g.fillText(MARQUE + ' · ' + (world.city ? 'Marseille à vol de drone · ' : '') + SITE, x0 + 2 * u, h - pad - 4 * u, w - 2 * pad);
     const slug = plain(st || where || world.name || 'vol').replace(/ /g, '-').slice(0, 40) || 'vol', file = `marseille-${slug}-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.jpg`;
     cv.toBlob(async (b) => {
       try {
         if (!b) throw new Error('image vide');
         const f = new File([b], file, { type: 'image/jpeg' });
-        if (window.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Marseille à vol de drone' }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+        if (window.matchMedia?.('(pointer: coarse)').matches && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: MARQUE }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
         const a = document.createElement('a'), url = URL.createObjectURL(b); a.href = url; a.download = file; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
         toast('Photo enregistrée' + (st ? ' : ' + st : ''));
       } catch (e) { console.error(e); toast("La photo n'a pas pu être enregistrée"); } finally { photo.busy = false; }
