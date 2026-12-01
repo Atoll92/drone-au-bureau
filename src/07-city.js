@@ -649,6 +649,7 @@ function buildCity(D, opt = {}) {
   mute = false; buildLandmarks(D, G, groundAt, segs, spheres, S); buildMonuments(D, G, groundAt, segs, spheres, S); buildStreetIndex(D, Hd);
 
   // ---- the city beyond: 2 km of surface model at 8 m, in the haze
+  farTower(D, G, S);
   { const C = Hd.ctx, m = C.n, cc = C.cs / S, hh = C.half / S, zc = C.zmin - Hd.alt0, pos = new Float32Array(m * m * 3), uv = new Float32Array(m * m * 2), idx = [];
     for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const i = r * m + c, x = -hh + (c + 0.5) * cc, z = -hh + (r + 0.5) * cc; pos[i * 3] = x; pos[i * 3 + 1] = (zc + D.ctx[i] / 10) / S; pos[i * 3 + 2] = z; uv[i * 2] = (x + hh) / (2 * hh); uv[i * 2 + 1] = (z + hh) / (2 * hh); }
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c, x0 = pos[a * 3], z0b = pos[a * 3 + 2]; if (Math.max(Math.abs(x0), Math.abs(x0 + cc), Math.abs(z0b), Math.abs(z0b + cc)) <= hg) continue; idx.push(a, a + m, a + 1, a + 1, a + m, a + m + 1); }

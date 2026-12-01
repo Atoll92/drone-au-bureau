@@ -1,6 +1,7 @@
-# The MUCEM after the photographs of Matthieu Colin (src/19-mucem.js): pictures of the fishnet by day and by night, of the glazed side
-# by night, taken in Marseille global opened on the J4 by the link ?lieu=mucem (several minutes to load). VIEWS='["net","glass"]',
-# SKY=jour|nuit, two or three views per run; the pictures go to /home/claude/test/k42-<view>-<sky><TAG>.jpg.
+# Monuments reworked after the photographs of Matthieu Colin: pictures of the MUCEM (src/19-mucem.js: the fishnet by day and by night,
+# the glazed side by night) and of the Major (TYPE=major, views major, dome, towers, majorfar), taken in Marseille global opened on the J4
+# by the link ?lieu=mucem (several minutes to load). VIEWS='["net","glass"]', SKY=jour|nuit, two or three views per run; the pictures
+# go to /home/claude/test/k42-<view>-<sky><TAG>.jpg.
 import json, os, base64
 async def J(js): return json.loads(await page.evaluate("JSON.stringify(" + js + ")"))
 SKY = os.environ.get('SKY', 'jour'); TAG = os.environ.get('TAG', ''); views = json.loads(os.environ.get('VIEWS', '["net","glass"]'))
@@ -19,7 +20,13 @@ cams = { 'net': "T.cam(B.P(B.s + 62, B.s + 40, 16), B.P(B.s, B.s * 0.2, B.H * 0.
          'roof': "T.cam(B.P(B.s + 34, B.s + 30, B.H + 26), B.P(0, 0, B.H), 55)",                       # the roof and its terrace from above
          'glass': "T.cam(B.P(B.s * 0.55, -B.s - 27, 3.5), B.P(B.s * 0.3, -B.s, B.H * 0.55), 78)",      # the glazed side of the entrance from the esplanade, the net side at its left end, the name high on the glass
          'sign': "T.cam(B.P(B.s * 0.8, -B.s - 14, 6), B.P(B.s * 0.72, -B.s, B.H * 0.8), 60)",
-         'far': "T.cam(B.P(B.s + 260, B.s + 150, 40), B.P(0, 0, B.H * 0.5), 40)" }
+         'far': "T.cam(B.P(B.s + 260, B.s + 150, 40), B.P(0, 0, B.H * 0.5), 40)",
+         # the Major (TYPE=major): its model has the front at +X; the great dome stands over the crossing, a little behind the middle
+         'major': "T.cam(B.O(B.M.len * 0.5 + 70, 95, 42), B.O(0, 0, 30), 55)", 'dome': "T.cam(B.O(-B.M.len * 0.05 + 30, 46, 62), B.O(-B.M.len * 0.05 - 4, 0, 50), 50)", 'majorfar': "T.cam(B.O(120, -260, 30), B.O(0, 0, 35), 40)", 'towers': "T.cam(B.O(B.M.len * 0.5 + 45, -30, 30), B.O(B.M.len * 0.5 - 6, 0, 36), 60)",
+         # the CMA CGM tower beyond the level (level metres: x east, z south), from the north end of the playable part and from nearer
+         'cma': "T.cam(B.W(-1050, -1560, 40), B.W(-1100, -1878, 75), 50)", 'cmafar': "T.cam(B.W(-1330, 100, 60), B.W(-1100, -1878, 70), 22)" }
+await page.evaluate("(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === '%s'); B.M = M; B.W = (x, z, y) => new V(x / S + C.off.x, y / S + C.off.y, z / S + C.off.z); B.O = (lx, lz, y) => { const c = M.ax[0], s = M.ax[1]; return new V((M.x + lx * c - lz * s) / S + C.off.x, (M.base + y) / S + C.off.y, (M.z + lx * s + lz * c) / S + C.off.z); }; })()" % os.environ.get('TYPE', 'mucem'))
+print('model', await J("({ type: B.M.type, len: B.M.len, wid: B.M.wid, top: B.M.top, base: B.M.base })"))
 for v in views:
     await page.evaluate(cams[v]); d = await page.evaluate("T.shot()"); open('/home/claude/test/k42-%s-%s%s.jpg' % (v, SKY, TAG), 'wb').write(base64.b64decode(d.split(',')[1])); print('shot', v)
 print('LOGS', [l[:300] for l in logs if 'ERR_FAILED' not in l and 'ReadPixels' not in l][:8])

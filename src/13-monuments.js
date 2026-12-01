@@ -128,23 +128,37 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
       for (const [dx, dz] of [[2.9, 0], [-2.9, 0], [0, 2.9], [0, -2.9]]) { cyl(g, 0.55, 0.4, 2.4, dx, 0.6, dz, bronze, 6); mk(g, new THREE.SphereGeometry(0.36, 6, 5), bronze, dx, 3.3, dz); }
       capsule(M, 0, 0, 0, 0, -1, H, 3.2); place(g, M);
     } else if (M.type === 'major') {
-      // Cathédrale de la Major: bands of white and green stone, two towers on the front, a tall dome over the crossing and smaller ones around
-      const L = Math.min(M.len, 142), k = H / 64, stone = '#e9e1cf', band = { bands: 1.1, band: '#93a394', ppm: 6 }, lead = std(0x8b948f, 0.55, 0.25), sm = std(0xe9e1cf), fx = L / 2;
-      const striped = (w, h, open = []) => wall(w, h, stone, open, band), dome = (r, x, y, z, drumH = 0, seg = 8) => { if (drumH) { const dm = striped(2 * Math.PI * r, drumH, Array.from({ length: seg }, (_, i) => [(i + 0.5) * 2 * Math.PI * r / seg - 0.7, drumH * 0.2, 1.4, drumH * 0.6, 'arch'])); cyl(g, r, r, drumH, x, y, z, dm, 24); }
-        mk(g, new THREE.SphereGeometry(r * 0.98, 20, 10, 0, 6.2832, 0, 1.5708), lead, x, y + drumH, z); cyl(g, r * 0.16, r * 0.14, r * 0.35, x, y + drumH + r * 0.95, z, sm, 8); mk(g, new THREE.SphereGeometry(r * 0.17, 8, 6), lead, x, y + drumH + r * 1.38, z); };
+      // Cathédrale de la Major: bands of white and green stone, two towers on the front, a tall dome over the crossing and smaller ones around.
+      // After a photograph by Matthieu Colin (the cathedral seen from the MUCEM): the bands are narrow (some 65 cm each) and the dark ones much darker than
+      // the light; the domes are bare stone, a shade greyer than the walls, with paler ribs, the great one pierced by two rows of small round openings and
+      // crowned by an open lantern and a cross; under each dome the drum ends in a gable on every face, a rose in the gables of the great one; the lead is on the roofs only.
+      const L = Math.min(M.len, 142), k = H / 64, stone = '#e9e1cf', band = { bands: 0.65, band: '#747a6b', ppm: 8 }, lead = std(0x8b948f, 0.55, 0.25), sm = std(0xe9e1cf), fx = L / 2;
+      const domeM = std(0xb4b3aa, 0.84), ribM = std(0xdbd5c5, 0.8), holeM = std(0x1d2024, 0.7), gold = std(0x8f7a45, 0.45, 0.6);
+      const gable = (w, h, x, y, z, ang, mat) => { const geo = new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]), { depth: 0.5, bevelEnabled: false }); geo.translate(0, 0, -0.25); const m = mk(g, geo, mat, x, y, z); m.rotation.y = ang; return m; };
+      const disc = (r, x, y, z, nx, ny, nz, mat) => { const m = mk(g, new THREE.CircleGeometry(r, 12), mat, x, y, z); m.castShadow = false; m.lookAt(x + nx, y + ny, z + nz); return m; };
+      const striped = (w, h, open = []) => wall(w, h, stone, open, band), dome = (r, x, y, z, drumH = 0, seg = 8, great = false) => {
+        if (drumH) { const dm = striped(2 * Math.PI * r, drumH, Array.from({ length: seg }, (_, i) => [(i + 0.5) * 2 * Math.PI * r / seg - 0.7, drumH * 0.2, 1.4, drumH * 0.6, 'arch'])); cyl(g, r, r, drumH, x, y, z, dm, 24);
+          const gw = 2 * Math.PI * r / seg * 0.82, gh = great ? r * 0.42 : r * 0.34; for (let i = 0; i < seg; i++) { const a = (i + 0.5) / seg * 6.2832, cx2 = Math.sin(a), cz2 = Math.cos(a); gable(gw, gh, x + cx2 * r * 0.99, y + drumH - 0.05, z + cz2 * r * 0.99, a, sm);
+            if (great) { disc(gh * 0.24, x + cx2 * (r + 0.3), y + drumH + gh * 0.32, z + cz2 * (r + 0.3), cx2, 0, cz2, holeM); disc(1.15, x + cx2 * (r + 0.04), y + drumH * 0.84, z + cz2 * (r + 0.04), cx2, 0, cz2, holeM); } } }
+        const y0 = y + drumH; mk(g, new THREE.SphereGeometry(r * 0.98, 24, 12, 0, 6.2832, 0, 1.5708), domeM, x, y0, z);
+        for (let i = 0; i < seg; i++) { const a = i / seg * 6.2832, rb = mk(g, new THREE.TorusGeometry(r * 0.985, r * (great ? 0.022 : 0.03), 5, 10, Math.PI / 2), ribM, x, y0, z); rb.rotation.y = a; }      // a rib from the foot of the dome to its top, between two faces of the drum
+        if (great) for (const [lat, rr] of [[0.5, 0.3], [0.95, 0.24]]) for (let i = 0; i < seg; i++) { const a = (i + 0.5) / seg * 6.2832, nx = Math.sin(a) * Math.cos(lat), ny = Math.sin(lat), nz = Math.cos(a) * Math.cos(lat); disc(rr, x + nx * r, y0 + ny * r, z + nz * r, nx, ny, nz, holeM); }
+        if (great) { const ly = y0 + r * 0.96, lr = r * 0.17, lh = r * 0.36; cyl(g, lr * 1.25, lr * 1.25, 0.35, x, ly, z, sm, 8); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.2832; cyl(g, lr * 0.13, lr * 0.13, lh, x + Math.sin(a) * lr, ly + 0.35, z + Math.cos(a) * lr, sm, 6); } cyl(g, lr * 0.55, lr * 0.55, lh, x, ly + 0.35, z, holeM, 8);
+          cyl(g, lr * 1.25, lr * 1.25, 0.3, x, ly + 0.35 + lh, z, sm, 8); mk(g, new THREE.SphereGeometry(lr * 1.1, 10, 6, 0, 6.2832, 0, 1.5708), domeM, x, ly + 0.65 + lh, z); const cy = ly + 0.65 + lh + lr * 1.1; cyl(g, 0.09, 0.09, 2.6, x, cy, z, gold, 6); mk(g, new THREE.SphereGeometry(0.3, 8, 6), gold, x, cy + 0.5, z); box(g, 0.16, 1.5, 0.16, x, cy + 2.5, z, gold); box(g, 0.16, 0.16, 1.0, x, cy + 3.4, z, gold); }
+        else { cyl(g, r * 0.16, r * 0.14, r * 0.35, x, y0 + r * 0.95, z, sm, 8); mk(g, new THREE.SphereGeometry(r * 0.17, 8, 6), domeM, x, y0 + r * 1.38, z); } };
       // front: a great porch arch between two domed towers
       const pf = striped(20, 30 * k, [[4.5, 0.4, 11, 21 * k, 'arch']]); box(g, 12, 30 * k, 20, fx - 6, -2, 0, faces(striped(12, 30 * k), pf, sm)); prism(g, 20, 5 * k, 12, fx - 6, 30 * k - 2, 0, lead, true);
-      for (const sz of [-1, 1]) { const ts = striped(9, 44 * k, [[3.4, 3, 2.2, 6, 'arch'], [3.4, 20 * k, 2.2, 7 * k, 'arch'], [2.4, 33 * k, 4.2, 7 * k, 'louvre']]); box(g, 9, 44 * k, 9, fx - 5, -2, sz * 14.5, faces(ts, ts, sm)); box(g, 9.8, 0.8, 9.8, fx - 5, 44 * k - 2, sz * 14.5, sm); dome(4.1, fx - 5, 44 * k - 1.2, sz * 14.5, 3.5 * k, 8); capsule(M, fx - 5, sz * 14.5, fx - 5, sz * 14.5, 0, 52 * k, 5.6); }
+      for (const sz of [-1, 1]) { const ts = striped(9, 44 * k, [[3.4, 3, 2.2, 6, 'arch'], [3.4, 20 * k, 2.2, 7 * k, 'arch'], [2.4, 33 * k, 4.2, 7 * k, 'louvre']]); box(g, 9, 44 * k, 9, fx - 5, -2, sz * 14.5, faces(ts, ts, sm)); box(g, 9.8, 0.8, 9.8, fx - 5, 44 * k - 2, sz * 14.5, sm); dome(4.1, fx - 5, 44 * k - 1.2, sz * 14.5, 3.5 * k, 8); for (const [px, pz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { cyl(g, 0.55, 0.55, 3.4 * k, fx - 5 + px * 4.3, 44 * k - 1.2, sz * 14.5 + pz * 4.3, sm, 6); mk(g, new THREE.ConeGeometry(0.75, 2.4 * k, 6), domeM, fx - 5 + px * 4.3, 44 * k - 1.2 + 3.4 * k + 1.2 * k, sz * 14.5 + pz * 4.3); } capsule(M, fx - 5, sz * 14.5, fx - 5, sz * 14.5, 0, 52 * k, 5.6); }
       // nave and aisles
       const nl = L * 0.42, nx = fx - 12 - nl / 2, nave = striped(nl, 30 * k, Array.from({ length: 6 }, (_, i) => [(i + 0.5) * nl / 6 - 1.6, 19 * k, 3.2, 7.5 * k, 'arch'])), ais = striped(nl, 17 * k, Array.from({ length: 6 }, (_, i) => [(i + 0.5) * nl / 6 - 1.4, 5, 2.8, 8 * k, 'arch']));
       box(g, nl, 30 * k, 17, nx, -2, 0, [sm, sm, sm, sm, nave, nave]); prism(g, 17.8, 5.5 * k, nl, nx, 30 * k - 2, 0, lead); box(g, nl, 17 * k, 40, nx, -2, 0, [sm, sm, lead, sm, ais, ais]);
       // transept, crossing dome, the domes of the arms
       const tx = nx - nl / 2 - 11, tr = striped(22, 32 * k, [[6.5, 6, 9, 20 * k, 'arch']]), trs = striped(50, 32 * k); box(g, 22, 32 * k, 50, tx, -2, 0, [trs, trs, sm, sm, tr, tr]);
-      dome(9.5, tx, 32 * k - 2, 0, 17 * k, 12); for (const sz of [-1, 1]) dome(5.6, tx, 32 * k - 2, sz * 17.5, 4 * k, 8);
+      dome(9.5, tx, 32 * k - 2, 0, 17 * k, 8, true); for (const sz of [-1, 1]) dome(5.6, tx, 32 * k - 2, sz * 17.5, 4 * k, 8);
       capsule(M, tx, 0, tx, 0, 30 * k, H, 9.5);
       // choir, its dome, the apse and its chapels
       const cl = L * 0.2, cx = tx - 11 - cl / 2, ch = striped(cl, 28 * k, [[cl / 2 - 6, 17 * k, 3, 7 * k, 'arch'], [cl / 2 + 3, 17 * k, 3, 7 * k, 'arch']]); box(g, cl, 28 * k, 18, cx, -2, 0, [sm, sm, sm, sm, ch, ch]); box(g, cl, 15 * k, 40, cx, -2, 0, [sm, sm, lead, sm, striped(cl, 15 * k), striped(cl, 15 * k)]); dome(6.2, cx, 28 * k - 2, 0, 5 * k, 8);
-      const ax0 = cx - cl / 2, apm = striped(63, 26 * k); mk(g, new THREE.CylinderGeometry(9, 9, 26 * k, 16, 1, false, Math.PI, Math.PI), apm, ax0, 13 * k - 2, 0); mk(g, new THREE.SphereGeometry(9, 16, 8, Math.PI * 1.5, Math.PI, 0, 1.5708), lead, ax0, 26 * k - 2, 0);
+      const ax0 = cx - cl / 2, apm = striped(63, 26 * k); mk(g, new THREE.CylinderGeometry(9, 9, 26 * k, 16, 1, false, Math.PI, Math.PI), apm, ax0, 13 * k - 2, 0); mk(g, new THREE.SphereGeometry(9, 16, 8, Math.PI * 1.5, Math.PI, 0, 1.5708), domeM, ax0, 26 * k - 2, 0);
       mk(g, new THREE.CylinderGeometry(20, 20, 13 * k, 20, 1, false, Math.PI, Math.PI), [striped(63, 13 * k), lead, sm], ax0, 6.5 * k - 2, 0);
       for (const a of [-1.1, -0.55, 0, 0.55, 1.1]) dome(4.2, ax0 - Math.cos(a) * 17, 13 * k - 2, Math.sin(a) * 17, 2 * k, 8);
       place(g, M);
@@ -159,5 +173,37 @@ function buildMonuments(D, G, groundAt, segs, spheres, S) {
       if (M4.length) { const steps = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std(0xddd6c6, 0.9), M4.length); M4.forEach((m, i) => steps.setMatrixAt(i, m)); steps.castShadow = steps.receiveShadow = true; steps.computeBoundingSphere(); G.add(steps); }
       continue;
     }
+  }
+}
+
+/* ------------------------------------------------------------------ the CMA CGM tower, seen from the level
+   Arenc lies north of the first district of Marseille global, outside what can be flown: the far relief (one height every 20 m) gave the
+   tower as a rough spike. Here it stands as itself, 147 m, where the relief has it, and the spike is levelled under it.
+   After three photographs by Matthieu Colin: two glass bodies side by side, one a little lower, a dark seam between them, their long sides
+   spreading at the foot like a skirt, thin uprights that follow the curve; grey-blue glass by day, floors lit a cold white at night. */
+const FAR_TOWERS = { global: [{ x: -1100, z: -1878, h: 147, yaw: 0.3 }] };
+function farTower(D, G, S) {
+  const list = FAR_TOWERS[D.head.id], C = D.head.ctx; if (!list || !C) return;
+  for (const T of list) {
+    const m = C.n, col = Math.floor((T.x + C.half) / C.cs), row = Math.floor((T.z + C.half) / C.cs), ring = []; if (col < 4 || row < 4 || col > m - 5 || row > m - 5) continue;
+    for (let r = -4; r <= 4; r++) for (let c = -4; c <= 4; c++) if (Math.max(Math.abs(r), Math.abs(c)) === 4) ring.push(D.ctx[(row + r) * m + col + c]);
+    ring.sort((a, b) => a - b); const base = ring[ring.length >> 1];                                                          // the ground round the tower: the middle height of the cells 80 m away
+    for (let r = -3; r <= 3; r++) for (let c = -3; c <= 3; c++) { const i = (row + r) * m + col + c; if (D.ctx[i] > base + 250) D.ctx[i] = base; }          // whatever stands more than 25 m over it there is the spike
+    const y0 = (C.zmin - D.head.alt0 + base / 10) / S, g = new THREE.Group(), fl = 37, ppm = 3;
+    const skin = (wM) => { const c = newCanvas(Math.round(wM * ppm), Math.round(T.h * ppm)), x = c.getContext('2d'), W = c.width, H = c.height, e = newCanvas(W, H), y = e.getContext('2d'); x.fillStyle = '#5b7482'; x.fillRect(0, 0, W, H); y.fillStyle = '#000'; y.fillRect(0, 0, W, H);
+      const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(150,190,215,0.5)'); gr.addColorStop(0.5, 'rgba(110,140,160,0.12)'); gr.addColorStop(1, 'rgba(40,52,62,0.35)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+      for (let f = 0; f < fl; f++) { const fy = f * H / fl; x.fillStyle = 'rgba(22,30,38,0.55)'; x.fillRect(0, fy, W, Math.max(1, H / fl * 0.22)); for (let u = 0; u < W;) { const span = (6 + Math.random() * 22) * ppm, lit = Math.random() < 0.62; if (lit) { y.fillStyle = `rgba(214,232,255,${0.35 + Math.random() * 0.6})`; y.fillRect(u, fy + H / fl * 0.3, span - ppm, H / fl * 0.6); } u += span; } }
+      x.fillStyle = 'rgba(20,28,36,0.5)'; for (let u = 0; u < wM; u += 1.5) x.fillRect(u * ppm, 0, 1, H);
+      const mat = new THREE.MeshStandardMaterial({ map: toTex(c, true, false), roughness: 0.2, metalness: 0.6, envMapIntensity: 1.2, emissive: 0xffffff, emissiveMap: toTex(e, true, false), emissiveIntensity: 0 }); amb.night.push({ mat, key: 'emissiveIntensity', day: 0, night: 1.1 }); return mat; };
+    // a body: a rounded box whose long sides spread towards the foot
+    const body = (hw, hd, h, cx) => { const N = 28, M = 20, pos = [], uv = [], idx = [], per = 4 * (hw + hd);
+      for (let j = 0; j <= M; j++) { const v = j / M, yy = v * h, flare = 1 + 0.75 * Math.exp(-yy / 24);
+        for (let i = 0; i <= N; i++) { const a = i / N * 6.2832, ca = Math.cos(a), sa = Math.sin(a), px = Math.sign(ca) * Math.pow(Math.abs(ca), 0.35) * hw, pz = Math.sign(sa) * Math.pow(Math.abs(sa), 0.35) * hd * flare; pos.push(cx + px, yy, pz); uv.push(i / N, v); } }
+      for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+      g.add(new THREE.Mesh(geo, skin(per))); const cap = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.9, 1.2, hd * 1.9), new THREE.MeshStandardMaterial({ color: 0x2b333a, roughness: 0.7 })); cap.position.set(cx, h, 0); g.add(cap); };
+    body(9.5, 15, T.h, -8.5); body(8, 14, T.h * 0.9, 9.5);
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(3.2, T.h * 0.93, 22), new THREE.MeshStandardMaterial({ color: 0x1b2127, roughness: 0.6, metalness: 0.3 })); seam.position.set(0.6, T.h * 0.465, 0); g.add(seam);
+    g.scale.setScalar(1 / S); g.position.set(T.x / S, y0, T.z / S); g.rotation.y = T.yaw; G.add(g);
   }
 }
