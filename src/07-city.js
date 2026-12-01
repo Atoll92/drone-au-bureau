@@ -602,7 +602,7 @@ function buildCity(D, opt = {}) {
           if (accCar <= 0 && r.w >= 5.5) {                                         // parked cars along both kerbs of the wider streets
             accCar = 5.6 / S;
             for (const side of [-1, 1]) {
-              if (rnd() > 0.55) continue; const off = w / 2 - 1.05 / S, cx = x + nx * side * off, cz = z + nz * side * off;
+              if (rnd() > (/^Marseille global/.test(Hd.name || '') ? 0.083 : 0.55)) continue; /* Marseille global keeps about one parked car in seven: the others now drive (31-trafic.js) */ const off = w / 2 - 1.05 / S, cx = x + nx * side * off, cz = z + nz * side * off;
               if (clearAt(cx, cz, 1.2 / S) && !nearJunction(cx, cz, 9 / S) && farFromCourse(cx, cz, 8.8 / S) && !carGrid.near(cx, cz, 4.8 / S)) { cars.push([cx, cz, Math.atan2(ux, uz), CAR_COLORS[(rnd() * CAR_COLORS.length) | 0]]); carGrid.add(cx, cz); }
             }
           }
