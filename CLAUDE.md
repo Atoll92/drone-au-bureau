@@ -1,0 +1,35 @@
+# Tarpin Haut — handoff for a new session
+
+Browser game: fly a drone (or a small plane, or an electric scooter) over a 1:4 reconstruction of Marseille built from open data. Owner: Arthur (French; writes French and English; the game's interface is in French). The repo is still named `drone-au-bureau` (the game's first name); the public site is GitHub Pages.
+
+- Landing page: `index.html` (assets in `landing/`). Game: `play.html`, **a build product** of `src/` — never edit it by hand.
+- Live: https://atoll92.github.io/drone-au-bureau/ (branch `gh-pages`, kept identical to `main`).
+
+## Build, test, publish
+- Build: `python3 build.py --release --out play.html` (concatenates `src/*.js` in the order listed in `build.py`, plus `src/style.css` and `src/body.html`). Without `--release` the build keeps `window.__game`, which the tests need. `--inline` embeds `data/marseille.pack` for a single-file copy.
+- All modules share ONE scope: a new module must prefix its top-level names (a clash breaks the build). Syntax check: extract the `<script type="module">` and run `node --check`.
+- Tests: `tools/tests/run.py <script.py>` (Playwright + headless Chrome with a software renderer; serves the source folder as `http://game.test/`; the harness has to be set up again in a new workspace). `kerr.py` = startup check; `k18.py` = links, loading screen, street search, photo; `k20`–`k26` = trams, boats, lamps, buses, traffic, trial flow (branch), clip. One level per browser run; runs longer than ~9 minutes die.
+- Publish: commit on `main`, then `git push origin main` and `git push origin main:gh-pages`. Push every increment.
+
+## Standing rules from the owner
+- « Le but est un réalisme maximum. » Prefer existing online 3D models (clear licence, credited) over hand-built ones when possible.
+- Keep the level « Marseille BB » (`bb`) as it is: it is the backup. New things go in « Marseille global » (`global`, seven districts).
+- `main` is free and Marseille only. Everything about paid cities, pricing and future levels lives on the branch `niveaux-payants` as to-do material (`A-FAIRE-villes-payantes.md`); gameplay and technical work goes on `main`.
+- Four commercial music tracks are in the repo (JuL, Fonky Family, Mad Rey, Casual Gabberz). Whether they stay is the owner's decision before any promotion; do not remove them unasked.
+- Never enter credentials, tokens or payment details for him; no CAPTCHA. Data downloads for the project (IGN, OpenStreetMap, Panoramax, open-data portals) are approved: say afterwards what was fetched, from where, how big.
+
+## What exists (src/, in build order after the core)
+`07-city` city builder from `levels/<district>/city.pack`; `20-districts` seven districts of Marseille global, one active + neighbours; `23-depart` start map; `25-lien` place links (`?lieu=`, `?niveau=global&d=x,z`, `&ciel=`), street search, photo (O), vertical clip (J), loading screen; `26-port` cruise ship at the J4; `27-tram` tramways T1/T2/T3 from OpenStreetMap, real headways; `28-bateaux` Ferry Boat and island/coast shuttles; `29-lampes` the city's 19 000 real light points; `30-bus` forty RTM bus lines from the GTFS feed; `31-trafic` cars in traffic; plus monuments, parties, concert, stadium, delivery mode, scooter, ambiances. Data files of these modules: `levels/global/{tram,bateaux,lampes,bus}.json`, converters in `tools/pipeline/`.
+
+## Not in the repo
+The raw data behind the district packs (LiDAR, aerial photos, intermediate files, several GB) lived in the first session's workspace only. A new session can change code and the small JSON data sets, but cannot rebuild or extend districts without downloading that data again through `tools/pipeline/`.
+
+## Open work on `main`, in the order last agreed
+1. Touch buttons for phones (jump, turbo, throw: `#touch` has only two sticks).
+2. Load the district asked for first (a link to the Vélodrome still downloads the 44 MB centre before its own district).
+3. Share-your-own circuit by link; drone freestyle scoring; a mistral that pushes the drone; Marseille flavour for deliveries; the Vallon des Auffes arch (pipeline work).
+4. Real car models: CC-BY low-poly French cars were found on Sketchfab (Renault Clio 1998 by Schafter, Peugeot 206 by elenaisakova248, Peugeot 208 by grunystudio, Renault Mégane I by aleko2144); downloading needs the owner signed in to Sketchfab. They should replace the box cars in both `07-city.js` (parked) and `31-trafic.js`, with credits.
+5. Technical debt: three.js is loaded from a public CDN through the import map (bring it in-house); `levels/` on GitHub Pages will not survive heavy traffic (move to a CDN: needs the owner's account); phones get the small level until Marseille global has been seen to hold on real phones (`TELEPHONE_GRAND` in `25-lien.js`); city building blocks the main thread; textures are not GPU-compressed.
+
+## Never verified on a real device
+Frame rate with trams, boats, lamps, buses and traffic together; phones (touch, memory, share sheet); the night look of trams and boats up close; the clip export outside the test harness.
