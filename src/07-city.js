@@ -337,6 +337,7 @@ function buildCity(D, opt = {}) {
     const fc = clamp((x + hg) / cg - 0.5, 0, n - 1.001), fr = clamp((z + hg) / cg - 0.5, 0, n - 1.001), c = fc | 0, r = fr | 0, a = fc - c, b = fr - r, i = r * n + c;
     return (gnd[i] * (1 - a) + gnd[i + 1] * a) * (1 - b) + (gnd[i + n] * (1 - a) + gnd[i + n + 1] * a) * b;
   };
+  const AR = archPrepare(Hd, gnd, n, cg, hg, S, z0, groundAt);                      // a viaduct to open: its fill leaves the grid here, before anything is built on it
   // ---- buildings: rings in game axes, bounding boxes on the grid
   const Bs = []; let ci = 0, fi = 0;
   for (const [eave, base, floors, usage, lens] of Hd.buildings) {
@@ -375,12 +376,13 @@ function buildCity(D, opt = {}) {
     const trim = Hd.district ? [Hd.box, ...(Hd.boxes || [])].filter(Boolean) : null, step = cg * gs, snap = (v, es) => { for (const e of es) if (Math.abs(v - e) <= step * 0.5001) return e; return v; };
     const ex = trim ? trim.flatMap((b) => [b[0], b[2]]) : [], ez = trim ? trim.flatMap((b) => [b[1], b[3]]) : [], inData = (x, z) => !trim || trim.some((b) => x > b[0] && x < b[2] && z > b[1] && z < b[3]);
     for (let r = 0; r < m; r++) for (let c = 0; c < m; c++) { const x = c === 0 ? -hg : c === m - 1 ? hg : snap(-hg + (c + 0.5) * cg * gs, ex), z = r === 0 ? -hg : r === m - 1 ? hg : snap(-hg + (r + 0.5) * cg * gs, ez), i = r * m + c; pos[i * 3] = x;      // the last rows reach the edge of the frame: a neighbouring district starts there
-      pos[i * 3 + 1] = groundAt(x, z); pos[i * 3 + 2] = z; uv[i * 2] = uvOf(x); uv[i * 2 + 1] = uvOf(z); }
+      pos[i * 3 + 1] = AR ? archMeshY(AR, x, z, groundAt(x, z)) : groundAt(x, z); pos[i * 3 + 2] = z; uv[i * 2] = uvOf(x); uv[i * 2 + 1] = uvOf(z); }
     for (let r = 0; r < m - 1; r++) for (let c = 0; c < m - 1; c++) { const a = r * m + c; if (trim && !inData((pos[a * 3] + pos[(a + 1) * 3]) / 2, (pos[a * 3 + 2] + pos[(a + m) * 3 + 2]) / 2)) continue; idx[k++] = a; idx[k++] = a + m; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = a + m; idx[k++] = a + m + 1; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(trim ? idx.slice(0, k) : idx, 1)); geo.computeVertexNormals();
     const tar = surfaceMaterial('beton', 0x8f8f8f, 2 * hg * S, 2 * hg * S);                // fine grain under the photo, which is only 5 cm per texel at this scale
     const mat = new THREE.MeshStandardMaterial({ map: D.ortho, normalMap: tar.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.93, metalness: 0 });
     if (D.road) groundLayers(mat, D.road, 2 * Hd.half, D.paint);
+    if (AR) archDeck(AR, G, mat, uvOf, D);
     const cs4 = gs === 4 ? 2 : 4, ci = []; for (let r = 0; r + cs4 < m; r += cs4) for (let c = 0; c + cs4 < m; c += cs4) { const a = r * m + c; ci.push(a, a + cs4 * m, a + cs4, a + cs4, a + cs4 * m, a + cs4 * m + cs4); }
     const far = new THREE.BufferGeometry(); for (const nm of ['position', 'uv', 'normal']) far.setAttribute(nm, geo.attributes[nm]); far.setIndex(trim ? geo.index : new THREE.BufferAttribute(new Uint32Array(ci), 1));
     const coarse = addTiled(G, far, mat, false, true, BT, hg, false); addLod(G, addTiled(G, geo, mat, false, true, BT, hg, false), coarse, BT, hg, LODD); }
@@ -466,7 +468,7 @@ function buildCity(D, opt = {}) {
       const e1 = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], e2 = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]], N = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(N[0], N[1], N[2]) || 1, k = 0.9 + 0.1 * Math.abs(N[1] / l);
       for (const i of [0, 1, 2, 0, 2, 3]) { W.stone.p.push(P[i][0], P[i][1], P[i][2]); W.stone.n.push(N[0] / l, N[1] / l, N[2] / l); W.stone.c.push(col.r * k, col.g * k, col.b * k); W.stone.u.push(T[i][0], T[i][1]); } };
     for (const [closed, ...V0] of Hd.walls) {
-      let V = V0.map(([x, z, b, t]) => ({ x: x / S, z: z / S, b: b / S, t: t / S })); const n = V.length, ns = closed ? n : n - 1; if (n < 2) continue;
+      let V = V0.map(([x, z, b, t]) => ({ x: x / S, z: z / S, b: b / S, t: t / S })); if (AR && !closed) V = archWallCut(AR, V); const n = V.length, ns = closed ? n : n - 1; if (n < 2) continue;
       const sn = (i) => { const a = V[i], b = V[(i + 1) % n], ex = b.x - a.x, ez = b.z - a.z, L = Math.hypot(ex, ez) || 1; return [-ez / L, ex / L, L]; };
       let vote = 0; for (let i = 0; i < ns; i++) { const a = V[i], b = V[(i + 1) % n], [nx, nz, L] = sn(i), mx = (a.x + b.x) / 2, mz = (a.z + b.z) / 2; vote += (groundAt(mx - nx * 4 / S, mz - nz * 4 / S) - groundAt(mx + nx * 4 / S, mz + nz * 4 / S)) * L; }
       if (vote < 0) V.reverse();                                            // from here on the low side is to the left of the line: the wall faces it
@@ -474,7 +476,7 @@ function buildCity(D, opt = {}) {
       let u = 0; const VV = V.map((v, i) => { const a = N[closed ? (i - 1 + ns) % ns : Math.max(0, i - 1)], b = N[closed ? i % ns : Math.min(ns - 1, i)]; let nx = a[0] + b[0], nz = a[1] + b[1]; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
         const m = 1 / Math.max(0.5, nx * b[0] + nz * b[1]), H = Math.max(0.5 / S, v.t - v.b), at = (d, y) => [v.x + nx * m * d / S, y, v.z + nz * m * d / S];
         const o = { walkIn: at(-4.2, v.t + 0.04 / S), walkOut: at(-0.5, v.t + 0.04 / S), parIn: at(-0.5, v.t + 1.0 / S), parOut: at(0.3, v.t + 1.0 / S), mid: at(0.3 + 0.08 * H * S, v.b + 0.35 * H), foot: at(3.3, v.b - 0.5 / S), t: v.t, b: v.b, H }; return o; });
-      for (let i = 0; i < ns; i++) { const a = VV[i], b = VV[(i + 1) % n], L = N[i][2] * S, u0 = u / 4, u1 = (u + L) / 4; u += L; const hv = (p) => p[1] * S / 4;
+      for (let i = 0; i < ns; i++) { const a = VV[i], b = VV[(i + 1) % n], L = N[i][2] * S, u0 = u / 4, u1 = (u + L) / 4; u += L; const hv = (p) => p[1] * S / 4; if (AR && AR.wallGone && AR.wallGone(V[i], V[(i + 1) % n])) continue;
         strip([a.foot, a.mid], [b.foot, b.mid], [[u0, hv(a.foot)], [u1, hv(b.foot)], [u1, hv(b.mid)], [u0, hv(a.mid)]]);
         strip([a.mid, a.parOut], [b.mid, b.parOut], [[u0, hv(a.mid)], [u1, hv(b.mid)], [u1, hv(b.parOut)], [u0, hv(a.parOut)]]);
         strip([a.parOut, a.parIn], [b.parOut, b.parIn], [[u0, 0], [u1, 0], [u1, 0.2], [u0, 0.2]]);
@@ -482,6 +484,7 @@ function buildCity(D, opt = {}) {
         strip([a.walkOut, a.walkIn], [b.walkOut, b.walkIn], [[u0, 0], [u1, 0], [u1, 0.92], [u0, 0.92]]);
       }
     }
+    if (AR) archMasonry(AR, W.stone, col);
   }
   for (const k of ['upper', 'street', 'blind', 'stone']) {
     const o = W[k], geo = new THREE.BufferGeometry();
@@ -664,7 +667,7 @@ function buildCity(D, opt = {}) {
   items.forEach((it) => span(it, (c) => { bOff[c + 1]++; })); for (let c = 0; c < gw * gw; c++) bOff[c + 1] += bOff[c];
   const bIdx = new Uint32Array(bOff[gw * gw]), bFill = bOff.slice(0, gw * gw); items.forEach((it, i) => span(it, (c) => { bIdx[bFill[c]++] = i; }));
   let gmin = 1e9; for (let i = 0; i < n * n; i++) if (gnd[i] < gmin) gmin = gnd[i];
-  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, bOff, bIdx, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null };
+  city.col = { n, cg, hg, gnd, roof, ids, groundAt, CELL, gw, bOff, bIdx, items, stamp: new Uint32Array(items.length), tick: 0, gmin, S, ceil: null, flr: null, arche: AR };
   city.built = true; city.key = opt.key || Hd.id + ':S' + S; landmarkCollision(D, city.col, S);
   // the working lists of this function would live as long as the ground function kept in city.col (same scope): several hundred megabytes of plain arrays. Emptied here.
   for (const k in W) for (const a in W[k]) W[k][a].length = 0; segs.length = 0; spheres.length = 0;
@@ -695,6 +698,7 @@ function cityCollide(p, r, onHit) {
     if (d2 >= rr * rr || d2 < 1e-12) continue;
     const d = Math.sqrt(d2); _cn.set(dx / d, dy / d, dz / d); p.addScaledVector(_cn, rr - d); onHit(_cn);
   }
+  if (C.arche && archCollide(C.arche, p, r, onHit)) { p.add(o); return; }                  // the viaduct: its own vault, piers, floor and parapets
   const i = cityCell(p.x, p.z);
   if (i >= 0 && C.ids[i]) { const ry = C.roof[i]; if (p.y - r < ry && p.y > ry - 0.4) { p.y = ry + r; onHit(_cn.set(0, 1, 0)); } }
   else if (i >= 0 && C.ceil) {                                            // over the scanned office: its roof and its floor, both hard from above only
@@ -704,7 +708,7 @@ function cityCollide(p, r, onHit) {
   if (p.y - r < gy) { p.y = gy + r; p.add(o); onHit(citySlope(p.x, p.z, _cn)); return; }
   p.add(o);
 }
-function cityBlocked(x, y, z) { return y < citySurf(x, z) + 0.03; }
+function cityBlocked(x, y, z) { const A = city.col.arche; if (A) { const b = archBlocked(A, x - city.off.x, y - city.off.y, z - city.off.z); if (b !== null) return b; } return y < citySurf(x, z) + 0.03; }
 
 /* ---- entering and leaving */
 const OFFICE_SHADOW = { left: -8.5, right: 8.5, top: 5.5, bottom: -5.5, near: 2, far: 60, bias: -0.00025, normalBias: 0.02 };

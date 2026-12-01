@@ -4,7 +4,7 @@
    (game units × the scale of the level). A crash breaks the chain. The city collides as a height field, so « under » exists only where
    the model is open: the Ombrière today, the arch of the Vallon des Auffes when the pipeline carves it. */
 const FREE = { V: 9, SKIM: 2, WALL: 1.5, GAP: 6, DIVE_V: 7, DIVE_H: 25 };
-const free = { t: 0, skim: 0, wall: 0, wallOut: 9, gap: 0, gapOut: 9, dive: false, diveTop: 0, inv: false, under: 0 };
+const free = { t: 0, skim: 0, wall: 0, wallOut: 9, gap: 0, gapOut: 9, dive: false, diveTop: 0, inv: false, under: 0, arch: 0 };
 const _fu = new V3();
 const freeOn = () => !!world.city && !!city.col && settings.craft === 'quad' && game.state === 'play';
 function freeNear(slug, r) { if (world.cityId !== 'global') return false; const l = LIEUX.find((q) => q[0] === slug); return !!l && Math.hypot(drone.pos.x - l[2], drone.pos.z - l[3]) < r; }
@@ -28,6 +28,8 @@ function updateFreestyle(dt) {
   // the Ombrière of the Vieux-Port, from underneath
   const M = city.mirror, below = M && v > 3 && p.y < M.y + city.off.y && Math.hypot(p.x - M.x - city.off.x, p.z - M.z - city.off.z) < 3;
   if (below) { if (F.under <= 0) trottScore(150, 'Sous l\'Ombrière'); F.under = 4; } else F.under = Math.max(0, F.under - h);
+  // the viaduct of the Vallon des Auffes, through an arch
+  if (v > 3 && archUnder(p.x, p.y, p.z) !== null) { if (!(F.arch > 0)) trottScore(200, 'Sous l\'arche du Vallon des Auffes'); F.arch = 3; } else F.arch = Math.max(0, (F.arch || 0) - h);
   // a dive, pulled out of
   if (vy < -FREE.DIVE_V) { if (!F.dive) { F.dive = true; F.diveTop = p.y; } }
   else if (F.dive && vy > -2) { const drop = (F.diveTop - p.y) * S, low = agl < 8; F.dive = false; if (drop >= FREE.DIVE_H) trottScore(Math.round(drop) * 2 + (low ? 60 : 0), `${freeNear('velodrome', 45) ? 'Plongeon Vélodrome' : 'Plongeon'} de ${Math.round(drop)} m${low ? ' · redressé au ras' : ''}`); }

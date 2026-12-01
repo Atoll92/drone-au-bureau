@@ -630,7 +630,7 @@ function updateDrone(dt) {
   d.grounded = false;
   for (let i = 0; i < nSub; i++) { d.pos.addScaledVector(d.vel, dt / nSub); collideSphere(d.pos, craftR(), onHit); }
   if (car && d.state === 'fly' && world.groundAt) {                                  // it follows the ground over a gentle crest, and takes off from a sharp one
-    const gy = world.groundAt(d.pos.x, d.pos.z), rate = (gy - (d.gy0 ?? gy)) / dt;
+    const gy = groundUnder(d.pos), rate = (gy - (d.gy0 ?? gy)) / dt;
     if (!d.grounded && wasDown && !d.launch && d.pos.y - CAR_R - gy < 0.08 && (d.gr0 || 0) - rate < 2.5 * G * dt + 0.02) { d.pos.y = gy + CAR_R; d.vel.y = Math.min(d.vel.y, rate); d.grounded = true; }
     d.gy0 = gy; d.gr0 = d.grounded ? rate : 0;
   }

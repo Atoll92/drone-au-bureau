@@ -172,7 +172,7 @@ function livFlight(h) {
   if ((s.trail -= h) <= 0) { s.trail = 0.012; burst(fxSpark, s.p, 2, { speed: 0.25, life: 0.55, size: [0.045, 0.006], c0: [2.0, 1.25, 0.4], c1: [0.9, 0.2, 0.02], drag: 3, jitter: 0.02 }); }     // a ribbon of sparks behind it
   const dh = Math.hypot(s.p.x - z.x, s.p.z - z.z) * S, up = (s.p.y - z.y) * S;
   if (dh < LIV.RZ && up > -1.5 && up < 46) { const far = Math.hypot(s.from.x - z.x, s.from.z - z.z) * S; liv.shot = null; liv.fly.visible = false; liv.slowT = 0.32; livDeliver(Math.max(1, far)); return; }
-  if (s.t > 9 || s.p.y < world.groundAt(s.p.x, s.p.z) + 0.01 || pointBlocked(s.p.x, s.p.y, s.p.z)) livLost();
+  if (s.t > 9 || s.p.y < groundUnder(s.p) + 0.01 || pointBlocked(s.p.x, s.p.y, s.p.z)) livLost();
 }
 /* the aiming aid, while a bag is on board: nine dots for the first instants of the flight; green when
    the whole throw would cross the column (the full path is worked out, only its start is drawn) */
@@ -187,7 +187,7 @@ function livArc() {
     v.y -= LIV.GRAV * dt; p.addScaledVector(v, dt);
     if (k >= 1 && n < N) { P.setXYZ(n, p.x, p.y, p.z); n++; }
     const dh = Math.hypot(p.x - z.x, p.z - z.z) * S, up = (p.y - z.y) * S; if (dh < LIV.RZ && up > -1.5 && up < 46) { hit = true; break; }
-    if (p.y < world.groundAt(p.x, p.z) || pointBlocked(p.x, p.y, p.z)) break;
+    if (p.y < groundUnder(p) || pointBlocked(p.x, p.y, p.z)) break;
   }
   const r = hit ? 0.2 : 1, g2 = hit ? 1 : 0.48, b2 = hit ? 0.45 : 0.1; for (let i = 0; i < n; i++) C.setXYZ(i, r, g2, b2);
   P.needsUpdate = C.needsUpdate = true; liv.dots.geometry.setDrawRange(0, n); liv.arcOn = hit;
