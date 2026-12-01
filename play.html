@@ -188,6 +188,9 @@ label.btn{position:relative;cursor:pointer}
 /* ---------- a circuit of one's own (menu) ---------- */
 #circ{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-left:4px solid var(--gate);border-radius:4px;background:var(--ink-2);padding:10px 12px;font-size:14.5px;line-height:1.35}
 #circ[hidden],#circ [hidden]{display:none}
+#quartier-tally{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14.5px;line-height:1.35}
+#quartier-tally[hidden]{display:none}
+#quartier-tally p{margin:0}
 #circ p{margin:0}
 #circ-recu{display:flex;flex-direction:column;gap:8px;padding-bottom:9px;border-bottom:1px solid var(--line)}
 .circ-btns{display:flex;gap:8px;flex-wrap:wrap}
@@ -542,6 +545,10 @@ a.link{text-decoration:none}
   <label class="level" for="amb-select" id="amb-row" hidden title="L'heure et la météo du vol. Aléatoire : un autre ciel à chaque vol (L en jeu pour en changer). Désactivée : ni brume ni météo, le rendu le plus léger"><span>Ambiance</span>
     <select id="amb-select" aria-label="Ambiance"></select>
   </label>
+  <label class="level" for="quartier-select" id="quartier-row" hidden title="Le quartier pour lequel vous volez : kilomètres, livraisons et sardines comptent pour lui, sur cet appareil"><span>Quartier</span>
+    <select id="quartier-select" aria-label="Votre quartier"></select>
+  </label>
+  <div id="quartier-tally" hidden><p id="quartier-txt"></p><div class="circ-btns"><button type="button" id="quartier-share" title="Vos chiffres et un lien vers votre quartier">Partager</button></div></div>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
   <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
 
@@ -4411,7 +4418,7 @@ function trottSardineHits(dt) {
       if (P[i * 4 + 3] > 50 || Math.hypot(P[i * 4] - d.pos.x, P[i * 4 + 2] - d.pos.z) > 0.24 || Math.abs(P[i * 4 + 1] - d.pos.y - 0.1) > 0.3) continue;
       P[i * 4 + 3] += 100; Sd.gone.push([i, Sd.clock]); Sd.mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16); Sd.mesh.instanceMatrix.needsUpdate = true;       // a yaw past 50 marks it as taken
       Sd.chain = Sd.clock - Sd.chainT < 1.5 ? Sd.chain + 1 : 1; Sd.chainT = Sd.clock; const school = (i / 6) | 0; Sd.inSchool = school === Sd.school ? Sd.inSchool + 1 : 1; Sd.school = school;
-      d.gauge = Math.min(1, (d.gauge || 0) + 0.025); sfx.sardine(Sd.chain);
+      d.gauge = Math.min(1, (d.gauge || 0) + 0.025); sfx.sardine(Sd.chain); quartierAdd('sard', 1);
       if (Sd.inSchool === 6) { d.gauge = Math.min(1, d.gauge + 0.1); trottScore(150, 'Banc de sardines'); } else trottScore(10, 'Sardine', false);
     }
   }
@@ -5291,7 +5298,7 @@ function updateDelivery(h) {
 /* the bag is handed over (thrown from `far` metres if it came through the air): the fare falls, and the next order with it */
 function livDeliver(far) {
   const o = liv.order, f = livFare(o, liv.t, liv.dmg), bonus = far ? clamp(far * 0.035, 0.5, 4.5) * livMult() : 0, total = f.total + bonus, z = o.to.zone, S = city.col.S;
-  liv.earned += total; liv.n++; liv.streak = f.late <= 1.6 && liv.dmg < 3 ? liv.streak + 1 : 0; livPackage(false);
+  liv.earned += total; liv.n++; quartierAdd('eur', total); liv.streak = f.late <= 1.6 && liv.dmg < 3 ? liv.streak + 1 : 0; livPackage(false);
   if (far) {                                                                       // through the column: the full show
     if (liv.zone) { if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); } liv.ghost = liv.zone; liv.zone = null; liv.ghostT = 1; liv.ghost.userData.sign.visible = false; liv.ghost.userData.fill.scale.setScalar(1); }      // the column stays a moment and flares
     const c = new V3(z.x, z.y + 0.5, z.z), isRec = far > liv.longest + 0.5; liv.longest = Math.max(liv.longest, far);
@@ -6780,6 +6787,38 @@ function ventFrame(dt) {
   el.firstChild.style.transform = `rotate(${ang.toFixed(2)}rad)`;
 }
 
+/* ------------------------------------------------------------------ one's own quarter: the personal half of the « guerre des quartiers »
+   The player picks a quarter of Marseille to fly for; kilometres covered, euros of deliveries and sardines caught over the city are counted
+   for it, on the device. « Partager » sends the tally with a link to the quarter. The other half, the ranking of the quarters against each
+   other, needs somewhere to add everyone's tallies up (a server): the figures kept here are what it would be sent. */
+const QUARTIERS = [['panier', 'Le Panier'], ['vieux-port', 'Le Vieux-Port'], ['canebiere', 'Noailles · la Canebière'], ['la-plaine', 'La Plaine'], ['cours-julien', 'Le Cours Julien'], ['reformes', 'Les Réformés'], ['saint-charles', 'Saint-Charles'],
+  ['friche', 'La Belle de Mai'], ['longchamp', 'Longchamp · les Cinq-Avenues'], ['major', 'La Joliette · la Major'], ['opera', 'L\'Opéra'], ['prefecture', 'Préfecture'], ['castellane', 'Castellane'], ['bonne-mere', 'Vauban · la Bonne Mère'],
+  ['pharo', 'Le Pharo'], ['catalans', 'Les Catalans'], ['vallon-des-auffes', 'Endoume · le vallon des Auffes'], ['prophete', 'Le Roucas Blanc · le Prophète'], ['velodrome', 'Saint-Giniez · le Vélodrome'], ['plages-du-prado', 'Le Prado · les plages'], ['borely', 'Bonneveine · Borély'], ['cite-radieuse', 'Sainte-Anne · la Cité radieuse']];
+const quartier = { id: '', km: 0, eur: 0, sard: 0, dirty: 0, shown: '' };
+(() => { try { const q = JSON.parse(store.get('drone-bureau-quartier') || 'null'); if (q && QUARTIERS.some((k) => k[0] === q.id)) Object.assign(quartier, { id: q.id, km: +q.km || 0, eur: +q.eur || 0, sard: Math.round(+q.sard || 0) }); } catch { /* nothing kept */ } })();
+function quartierSave() { quartier.dirty = 0; store.set('drone-bureau-quartier', JSON.stringify({ id: quartier.id, km: +quartier.km.toFixed(3), eur: +quartier.eur.toFixed(2), sard: quartier.sard })); }
+const quartierOn = () => !!quartier.id && !!world.city && !world.monde && !!city.col;
+function quartierAdd(what, v) { if (!quartierOn() || !(v > 0)) return; quartier[what] += v; if (what !== 'km') quartierSave(); }
+/* per frame of a flight: the distance covered, in real kilometres */
+function quartierTick(dt) {
+  if (!quartierOn() || drone.state !== 'fly') return; const v = drone.vel.length() * city.col.S; if (v < 0.5) return;
+  quartier.km += v * dt / 1000; if ((quartier.dirty += dt) > 5) quartierSave();
+}
+const quartierLine = () => `${quartier.km.toFixed(1).replace('.', ',')} km · ${eur(quartier.eur)} livrés · ${quartier.sard} sardine${quartier.sard > 1 ? 's' : ''}`;
+function quartierUi() {
+  const row = $('quartier-row'), ok = !!world.city && !world.monde; row.hidden = !ok; $('quartier-tally').hidden = !ok || !quartier.id; if (!ok) return; if (quartier.dirty) quartierSave();
+  const sel = $('quartier-select'); if (!sel.options.length) { const o = (v, t) => { const e = document.createElement('option'); e.value = v; e.textContent = t; return e; }; sel.append(o('', 'Aucun pour l\'instant'), ...QUARTIERS.map((q) => o(q[0], q[1]))); }
+  sel.value = quartier.id; if (quartier.id) $('quartier-txt').textContent = `Pour ${QUARTIERS.find((q) => q[0] === quartier.id)[1]} : ${quartierLine()}`;
+}
+async function quartierShare() {
+  const q = QUARTIERS.find((k) => k[0] === quartier.id); if (!q) return;
+  const u = new URL(location.href); u.search = ''; u.hash = ''; const url = u.toString() + '?lieu=' + q[0], text = `Je vole pour ${q[1]} à Marseille : ${quartierLine()}. Et ton quartier ?`;
+  if (navigator.share && window.matchMedia?.('(pointer: coarse)').matches) { try { await navigator.share({ title: MARQUE, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(text + ' ' + url); toast('Copié : votre quartier, vos chiffres et le lien'); } catch { scanStatus(text + ' ' + url); }
+}
+$('quartier-select').addEventListener('change', (e) => { const id = e.target.value; if (id === quartier.id) return; quartier.id = QUARTIERS.some((q) => q[0] === id) ? id : ''; quartier.km = 0; quartier.eur = 0; quartier.sard = 0; quartierSave(); quartierUi(); });      // another quarter starts from nothing
+$('quartier-share').addEventListener('click', quartierShare);
+
 /* ------------------------------------------------------------------ scanned levels (experimental)
    A Gaussian-splat file is loaded with Spark, then the level is derived from it:
    floor height, a voxel collision grid, the dog's floor map, a start point and the gates. */
@@ -7178,7 +7217,7 @@ function openMenu(kind) {
     if (m) { res.className = 'medal-' + m; medal.textContent = MEDAL_NAME[m]; }
   } else res.hidden = true;
   const md = $('medals'); md.hidden = world.isScan || world.city || freeRoam(); if (!md.hidden) { const m = LEVEL_BUREAU.medals[settings.craft]; md.innerHTML = `<span class="m-or">Or ${fmt(m.or)}</span><span class="m-argent">Argent ${fmt(m.argent)}</span><span class="m-bronze">Bronze ${fmt(m.bronze)}</span>`; }
-  circUi();
+  circUi(); quartierUi();
 }
 function finishRun() {
   const best = loadBest(); game.record = !best || game.time < best.time;
@@ -7462,7 +7501,7 @@ function frame(now) {
     readInput(dt); acc += dt * (settings.combat ? cannon.timeScale : 1) * (liv.slowT > 0 ? 0.3 : 1); let n = 0;
     pf('physics', () => { while (acc >= STEP && n < 14 && game.state === 'play') { tick(STEP); acc -= STEP; n++; } });
     if (n === 14) acc = 0;
-    updateFreestyle(dt);
+    updateFreestyle(dt); quartierTick(dt);
     const loud = viewOf() === 'fpv' ? 1 : clamp(1.6 / (0.6 + camPos.distanceTo(drone.pos)), 0.25, 1), fly = drone.state === 'fly';
     if (isCar()) setMotorSound(fly ? 0.1 + 0.2 * drone.vel.length() / (CAR.VMAX * carK() / 3.5) + 0.1 * Math.abs(input.throttle) + (drone.turbo ? 0.25 : drone.miniT > 0 ? 0.12 : 0) : 0, fly ? loud * 0.55 : 0, true);
     else if (isPlane()) setMotorSound(fly ? 0.12 + 0.6 * drone.throttle + 0.04 * drone.vel.length() : 0, fly ? loud * 0.8 : 0, true);

@@ -166,6 +166,10 @@
   <label class="level" for="amb-select" id="amb-row" hidden title="L'heure et la météo du vol. Aléatoire : un autre ciel à chaque vol (L en jeu pour en changer). Désactivée : ni brume ni météo, le rendu le plus léger"><span>Ambiance</span>
     <select id="amb-select" aria-label="Ambiance"></select>
   </label>
+  <label class="level" for="quartier-select" id="quartier-row" hidden title="Le quartier pour lequel vous volez : kilomètres, livraisons et sardines comptent pour lui, sur cet appareil"><span>Quartier</span>
+    <select id="quartier-select" aria-label="Votre quartier"></select>
+  </label>
+  <div id="quartier-tally" hidden><p id="quartier-txt"></p><div class="circ-btns"><button type="button" id="quartier-share" title="Vos chiffres et un lien vers votre quartier">Partager</button></div></div>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
   <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
 

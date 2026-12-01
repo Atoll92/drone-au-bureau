@@ -130,7 +130,7 @@ function trottSardineHits(dt) {
       if (P[i * 4 + 3] > 50 || Math.hypot(P[i * 4] - d.pos.x, P[i * 4 + 2] - d.pos.z) > 0.24 || Math.abs(P[i * 4 + 1] - d.pos.y - 0.1) > 0.3) continue;
       P[i * 4 + 3] += 100; Sd.gone.push([i, Sd.clock]); Sd.mesh.instanceMatrix.array.fill(0, i * 16, i * 16 + 16); Sd.mesh.instanceMatrix.needsUpdate = true;       // a yaw past 50 marks it as taken
       Sd.chain = Sd.clock - Sd.chainT < 1.5 ? Sd.chain + 1 : 1; Sd.chainT = Sd.clock; const school = (i / 6) | 0; Sd.inSchool = school === Sd.school ? Sd.inSchool + 1 : 1; Sd.school = school;
-      d.gauge = Math.min(1, (d.gauge || 0) + 0.025); sfx.sardine(Sd.chain);
+      d.gauge = Math.min(1, (d.gauge || 0) + 0.025); sfx.sardine(Sd.chain); quartierAdd('sard', 1);
       if (Sd.inSchool === 6) { d.gauge = Math.min(1, d.gauge + 0.1); trottScore(150, 'Banc de sardines'); } else trottScore(10, 'Sardine', false);
     }
   }
