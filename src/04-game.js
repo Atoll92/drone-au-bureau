@@ -396,7 +396,7 @@ function openMenu(kind) {
     if (m) { res.className = 'medal-' + m; medal.textContent = MEDAL_NAME[m]; }
   } else res.hidden = true;
   const md = $('medals'); md.hidden = world.isScan || world.city || freeRoam(); if (!md.hidden) { const m = LEVEL_BUREAU.medals[settings.craft]; md.innerHTML = `<span class="m-or">Or ${fmt(m.or)}</span><span class="m-argent">Argent ${fmt(m.argent)}</span><span class="m-bronze">Bronze ${fmt(m.bronze)}</span>`; }
-  circUi(); quartierUi();
+  circUi(); quartierUi(); proUi();
 }
 function finishRun() {
   const best = loadBest(); game.record = !best || game.time < best.time;
@@ -417,7 +417,7 @@ function checkGate() {
   }
   game.prev.copy(drone.pos);
 }
-const MODE_LABEL = { assist: 'Assisté', mouse: 'Souris', manual: 'Manuel' };
+const MODE_LABEL = { assist: 'Assisté', mouse: 'Souris', manual: 'Manuel', ...(pro.on ? { acro: 'Acro' } : {}) };
 function setMode(m) {
   settings.mode = MODE_LABEL[m] ? m : 'assist';
   for (const k of Object.keys(MODE_LABEL)) $('mode-' + k).setAttribute('aria-pressed', String(k === settings.mode));
@@ -488,6 +488,7 @@ function renderKeys() {
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['Stick droit haut · bas', 'Se pencher : en arrière pour le wheelie, en avant pour la roue avant'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['Vent', 'Par mistral ou par orage, le vent pousse le drone et l\'avion, par rafales : calme à l\'abri des immeubles, fort sur les quais, les toits et les crêtes, plus fort en altitude']);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
+  if (settings.craft === 'quad' && settings.mode === 'acro') rows.push(['Acro', 'Les manches règlent des vitesses de rotation, les gaz la poussée ; rien ne remet le drone à plat. Radio, rates et réglages : « Pilote Pro » dans le menu']);
   if (world.city && settings.craft === 'quad') rows.push(['Style', 'En ville le drone marque des points de style : rase-mottes (sol, eau, toits), mur frôlé, passage étroit, plongeon redressé, figure à l\'envers, l\'Ombrière par-dessous. Ils s\'enchaînent tant qu\'on ne casse rien']);
   if (circOk()) rows.push(['X', 'En mode Libre : poser ici une porte de votre circuit (Retour arrière : retirer la dernière). Le menu le fait courir et donne son lien']);
   rows.push(['O', 'Photo de la vue' + (world.city ? ', signée du nom de la rue' : '')]); rows.push(['J', 'Clip vidéo vertical de 12 secondes, prêt pour les réseaux']);
@@ -561,11 +562,11 @@ function updateCamera(dt) {
     if (d.state === 'held') _look.copy(dog.pos).setY(dog.pos.y + 0.4); else _look.set(d.pos.x - cx * 0.6, d.pos.y + 0.2, d.pos.z - cz * 0.6);
     camera.lookAt(_look); const rumble = Math.max(d.shake, sk > 0.72 && d.state === 'fly' ? (sk - 0.72) * 0.5 : 0); if (rumble > 0) camera.quaternion.multiply(_q.setFromEuler(_e.set(rand(-1, 1) * rumble * 0.02, 0, rand(-1, 1) * rumble * 0.035))); return;
   }
-  const assisted = !plane && settings.mode !== 'manual', lp = assisted ? aim.pitch : 0;
+  const assisted = !plane && !proRaw(), lp = assisted ? aim.pitch : 0;
   if (view === 'fpv' && d.state !== 'held') {
     fpvFov = damp(fpvFov, 96 + Math.min(11, sp * 1.5), 4, dt); setFov(fpvFov);
     if (assisted) camera.quaternion.setFromEuler(_e.set(lp, d.yaw, d.roll * 0.4));          // stabilised camera: it looks where you look, with a hint of bank
-    else camera.quaternion.copy(d.quat).multiply(_tilt);
+    else camera.quaternion.copy(d.quat).multiply(settings.mode === 'acro' ? pro.tiltQ : _tilt);
     if (d.shake > 0) camera.quaternion.multiply(_q.setFromEuler(_e.set(rand(-1, 1) * d.shake * 0.03, 0, rand(-1, 1) * d.shake * 0.05)));
     camera.position.copy(d.pos).addScaledVector(_up.set(0, 1, 0).applyQuaternion(d.quat), 0.03); camPos.copy(camera.position);
     return;
@@ -620,7 +621,7 @@ function updateHud(dt) {
     staticCtx.putImageData(staticImg, 0, 0); st.style.opacity = osd.staticLvl.toFixed(2);
   } else if (st.style.opacity !== '0') st.style.opacity = '0';
   { // manual mode, as in the FPV simulators: both sticks shown live, throttle and yaw on the left, pitch and roll on the right
-    const sk = $('sticks'), show = game.state === 'play' && settings.craft === 'quad' && settings.mode === 'manual' && drone.state !== 'held'; if (sk.hidden === show) sk.hidden = !show;
+    const sk = $('sticks'), show = game.state === 'play' && settings.craft === 'quad' && proRaw() && drone.state !== 'held'; if (sk.hidden === show) sk.hidden = !show;
     if (show) { const R = 34; $('sb-l').style.transform = `translate(${(input.yaw * R).toFixed(1)}px,${(-input.throttle * R).toFixed(1)}px)`; $('sb-r').style.transform = `translate(${(input.roll * R).toFixed(1)}px,${(-input.pitch * R).toFixed(1)}px)`;
       $('sb-thr').textContent = `${Math.round(clamp(drone.thrust / (G * 2.2), 0, 1) * 100)} %`; } }
   if (game.state !== 'play') return;
@@ -732,7 +733,7 @@ $('vol').addEventListener('input', (e) => setVolume(+e.target.value / 100));
 $('amb-select').addEventListener('change', (e) => { e.target.blur(); setAmbChoice(e.target.value); });
 document.querySelector('.osd-btns').addEventListener('click', (e) => e.target.blur?.());   // keep Space for the throttle
 $('mode-assist').addEventListener('click', () => setMode('assist'));
-$('mode-manual').addEventListener('click', () => setMode('manual'));
+$('mode-manual').addEventListener('click', () => setMode('manual')); $('mode-acro').addEventListener('click', () => setMode('acro'));
 $('scan-file').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) loadScanFile(f); e.target.value = ''; });
 const retune = (fn) => () => { fn(); rebuildScan(); resetRun(); if (game.state !== 'menu') openMenu('menu'); };
 $('sc-flip').addEventListener('click', retune(() => { scan.orient = (scan.orient + 1) % ORIENTS.length; scan.floorAdj = 0; }));
@@ -759,4 +760,4 @@ function start(saved) {
 }
 window.claude?.hot?.snapshot?.(() => ({ mode: settings.mode, cam: settings.cam, craft: settings.craft }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.__game = { voit, trafic, recTick, stopReplay, hasReplay, livAgain, livReplayCam, rp, rec, livFlight, livThrow, districtFirst, districtGoto, DISTRICTS, groundUnder, ARCHE, archUnder, archBlocked, archCollide, archFloor, archDeckAt, archPt, collideSphere, pointBlocked, quartier, quartierTick, quartierUi, quartierAdd, QUARTIERS, LIV_PLATS, LIV_MOTS, livDeliver, livNewOrder, vent, VENT, ventPush, ventFrame, ventOn, updateDrone, free, FREE, updateFreestyle, trott, checkGate, finishRun, circ, circDrop, circRun, circEnc, circDec, circUrl, circIsOn, circSync, circBest, fmt, touchBtn, touchSync, touchRelease, openMenu, resumeGame, THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };
+window.__game = { pro, PRO, proRate, proRadio, flyAcro, proWizard, setMode, readInput, voit, trafic, recTick, stopReplay, hasReplay, livAgain, livReplayCam, rp, rec, livFlight, livThrow, districtFirst, districtGoto, DISTRICTS, groundUnder, ARCHE, archUnder, archBlocked, archCollide, archFloor, archDeckAt, archPt, collideSphere, pointBlocked, quartier, quartierTick, quartierUi, quartierAdd, QUARTIERS, LIV_PLATS, LIV_MOTS, livDeliver, livNewOrder, vent, VENT, ventPush, ventFrame, ventOn, updateDrone, free, FREE, updateFreestyle, trott, checkGate, finishRun, circ, circDrop, circRun, circEnc, circDec, circUrl, circIsOn, circSync, circBest, fmt, touchBtn, touchSync, touchRelease, openMenu, resumeGame, THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };

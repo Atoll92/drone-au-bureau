@@ -132,6 +132,7 @@
     <button type="button" id="mode-assist" aria-pressed="true"><b>Assisté</b><span>Clavier, freine seul</span></button>
     <button type="button" id="mode-mouse" aria-pressed="false"><b>Souris</b><span>Va où vous regardez</span></button>
     <button type="button" id="mode-manual" aria-pressed="false"><b>Manuel</b><span>Gaz directs</span></button>
+    <button type="button" id="mode-acro" aria-pressed="false" hidden><b>Acro</b><span>Rates, sans remise à plat</span></button>
   </div>
 
   <div class="seg" role="group" aria-label="Pilotage de l'avion" id="plane-seg" hidden>
@@ -171,6 +172,7 @@
     <select id="quartier-select" aria-label="Votre quartier"></select>
   </label>
   <div id="quartier-tally" hidden><p id="quartier-txt"></p><div class="circ-btns"><button type="button" id="quartier-share" title="Vos chiffres et un lien vers votre quartier">Partager</button></div></div>
+  <details id="pro" hidden><summary>Pilote Pro · radio, rates, réglages du drone</summary><div id="pro-body"></div></details>
   <button type="button" class="toggle" id="btn-street" aria-pressed="true" hidden>Adresse : rue et numéro affichés</button>
   <label class="vol" for="vol"><span>Volume</span><input type="range" id="vol" min="0" max="100" step="5" value="80"><output id="vol-out" for="vol">80 %</output></label>
 

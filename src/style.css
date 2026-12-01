@@ -163,6 +163,19 @@ label.btn{position:relative;cursor:pointer}
 /* ---------- a circuit of one's own (menu) ---------- */
 #circ{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-left:4px solid var(--gate);border-radius:4px;background:var(--ink-2);padding:10px 12px;font-size:14.5px;line-height:1.35}
 #circ[hidden],#circ [hidden]{display:none}
+/* ---------- Pilote Pro (menu) ---------- */
+#pro{border:1px solid var(--line);border-left:4px solid var(--gate);border-radius:4px;background:var(--ink-2);padding:8px 12px;font-size:14px;line-height:1.35}
+#pro[hidden]{display:none}
+#pro summary{cursor:pointer;font-family:var(--font-osd);font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;padding:3px 0}
+#pro-body{display:flex;flex-direction:column;gap:8px;padding-top:8px}
+#pro p{margin:0}
+.pro-note{opacity:.85}
+.pro-row{display:grid;grid-template-columns:minmax(120px,1.1fr) 1.4fr auto;gap:10px;align-items:center}
+.pro-row select{grid-column:2 / 4;min-width:0}
+.pro-row output{font-family:var(--font-osd);font-size:12.5px;min-width:64px;text-align:right}
+.pro-live,.pro-step{font-family:var(--font-osd);font-size:12px;line-height:1.5;word-break:break-word}
+.pro-step{color:var(--gate)}
+.pro-curve{width:100%;max-width:280px;height:120px}
 #quartier-tally{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:14.5px;line-height:1.35}
 #quartier-tally[hidden]{display:none}
 #quartier-tally p{margin:0}

@@ -107,10 +107,13 @@ function readInput(dt) {
   const plane = isPlane(), car = isCar(), planeMouse = plane && settings.planeMode === 'mouse', byMouse = !plane && !car && settings.mode === 'mouse', aimed = planeMouse || byMouse;
   // analogue sources
   let lx = 0, ly = 0, rx = 0, ry = 0, analog = false, gas = 0, brk = 0; let padHop = false, padBoost = false;
+  pro.radio = false;
   try {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const gp of pads) {
       if (!gp || !gp.connected || gp.axes.length < 4) continue;
+      const PR = !car && !plane ? proRadio(gp) : null;                                 // a radio with its sticks assigned: the four axes as they are, the gas over its whole travel
+      if (PR) { lx = PR.yaw; ly = PR.thr * 2 - 1; rx = PR.roll; ry = PR.pitch; analog = true; pro.thr = PR.thr; pro.radio = true; padPrev = gp.buttons.map((x) => x.pressed); break; }
       // Mode 2, as in Liftoff and other FPV sims: left stick throttle and yaw, right stick pitch and roll.
       // Browsers without the standard layout (Firefox with a DualSense) put the right stick on axes 2 and 5, the triggers on 3 and 4.
       const raw = gp.mapping !== 'standard' && gp.axes.length >= 6, A = gp.axes, a = [A[0], A[1], A[2], raw ? A[5] : A[3]].map(dz);
@@ -159,7 +162,7 @@ function readInput(dt) {
       input.pitch = ramp(input.pitch, k('KeyW', 'KeyS')); input.roll = ramp(input.roll, k('KeyD', 'KeyA')); input.yaw = ramp(input.yaw, k('KeyE', 'KeyQ'));
       input.throttle = ramp(input.throttle, k('Space', 'ShiftLeft'));
     }
-  } else if (analog) { aim.pitch = 0; input.throttle = expo(ly); input.yaw = expo(lx); input.pitch = expo(ry); input.roll = expo(rx); }
+  } else if (analog) { const sh = pro.radio || settings.mode === 'acro' ? (v) => v : expo; aim.pitch = 0; input.throttle = sh(ly); input.yaw = sh(lx); input.pitch = sh(ry); input.roll = sh(rx); }      // a radio, or the acro mode with its own rates: the sticks as they are
   else {                                                          // keyboard layout of the first version: left hand gas and turn, arrows to move
     aim.pitch = 0;
     input.throttle = ramp(input.throttle, clamp(k('KeyW', 'KeyS') + k('Space', 'ShiftLeft'), -1, 1)); input.yaw = ramp(input.yaw, k('KeyD', 'KeyA'));
@@ -400,6 +403,7 @@ function respawnDrone(asked) {                // asked: the pilot's own key (bac
 /* Quadcopter. Assisted: the sticks command a velocity, the drone tilts to reach it and brakes by itself,
    and it climbs or dives along the line of sight. Manual: the sticks command tilt and thrust directly. */
 function flyQuad(dt) {
+  if (settings.mode === 'acro') { flyAcro(dt); return; }
   const d = drone, manual = settings.mode === 'manual', air = d.grounded && d.thrust < G * 0.9 ? 0.15 : 1;
   const fx = -Math.sin(d.yaw), fz = -Math.cos(d.yaw), vf = d.vel.x * fx + d.vel.z * fz, vr = d.vel.x * -fz + d.vel.z * fx;
   let tp, tr, vyT = 0;
