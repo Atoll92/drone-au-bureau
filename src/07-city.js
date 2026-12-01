@@ -646,7 +646,7 @@ function buildCity(D, opt = {}) {
     if (LMk.ndg) cs.push([LMk.ndg.x / S, (LMk.ndg.top - 8) / S, LMk.ndg.z / S, 90 / S, 9]);
     if (!cs.length) cs.push([Hd.spawn[0], 45 / S, Hd.spawn[1], 120 / S, 8]);
     amb.gulls = null; buildGulls(G, cs, S); }
-  mute = false; buildLandmarks(D, G, groundAt, segs, spheres, S); buildMonuments(D, G, groundAt, segs, spheres, S); buildStreetIndex(D, Hd);
+  mute = false; buildLandmarks(D, G, groundAt, segs, spheres, S); buildMonuments(D, G, groundAt, segs, spheres, S); colinExtras(D, G, S, Bs, segs); buildStreetIndex(D, Hd);
 
   // ---- the city beyond: 2 km of surface model at 8 m, in the haze
   farTower(D, G, S);

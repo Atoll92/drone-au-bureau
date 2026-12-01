@@ -5,12 +5,12 @@
 import json, os, base64
 async def J(js): return json.loads(await page.evaluate("JSON.stringify(" + js + ")"))
 SKY = os.environ.get('SKY', 'jour'); TAG = os.environ.get('TAG', ''); views = json.loads(os.environ.get('VIEWS', '["net","glass"]'))
-await page.evaluate("localStorage.clear()"); await page.goto('http://game.test/index.html?lieu=mucem'); await page.wait_for_timeout(4000)
+await page.evaluate("localStorage.clear()"); await page.goto('http://game.test/index.html?lieu=' + os.environ.get('LIEU', 'mucem')); await page.wait_for_timeout(4000)
 for n in range(200):
     await page.wait_for_timeout(2500)
-    if await page.evaluate("!!(__game.world.city && __game.city.col && __game.city.data && __game.city.data.head.landmarks && (__game.city.data.head.landmarks.models || []).some((m) => m.type === 'mucem')) && !__game.depart.busy && document.getElementById('loading').hidden !== false"): break
+    if await page.evaluate("!!(__game.world.city && __game.city.col && __game.city.data && __game.city.data.head.landmarks ) && !__game.depart.busy && document.getElementById('loading').hidden !== false"): break
 print('level', await J("({ id: __game.world.cityId, district: __game.dist.list ? __game.dist.list[__game.dist.cur].name : '', waited: %d })" % n))
-await page.evaluate("""(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === 'mucem'); G.setPlay('libre'); G.startGame(); G.QUALITY.medium.samples = 0; G.settings.weather = true; G.setQuality('medium', true); G.setAmbiance('%s'); window.T = { t: 1e7 }; G.settings.cam = 'chase';
+await page.evaluate("""(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === 'mucem') || { side: 60, top: 20, base: 0, ax: [1, 0], x: 0, z: 0 }; G.setPlay('libre'); G.startGame(); G.QUALITY.medium.samples = 0; G.settings.weather = true; G.setQuality('medium', true); G.setAmbiance('%s'); window.T = { t: 1e7 }; G.settings.cam = 'chase';
   window.B = { M, s: M.side / 2, H: M.top - M.base, P: (lx, lz, y) => { const c = M.ax[0], s = M.ax[1]; return new V((M.x + lx * c - lz * s) / S + C.off.x, (M.base + y) / S + C.off.y, (M.z + lx * s + lz * c) / S + C.off.z); } };
   T.cam = (P, L, fov) => { const d = G.drone; G.cine.on = true; G.cine.puppet = true; G.cine.pos.copy(P); G.cine.look.copy(L); G.cine.fov = fov || 60; d.pos.copy(L); d.pos.y += 60; d.state = 'fly'; d.landed = false; d.group.visible = false; };
   T.shot = async (n = 6) => { for (let k = 0; k < 2; k++) { G.updateFacadeLod(1); for (let w = 0; w < 40 && G.city.data.photoBusy; w++) await new Promise((r) => setTimeout(r, 100)); } for (let i = 0; i < n; i++) { T.t += 33; G.frame(T.t); } return G.canvas.toDataURL('image/jpeg', 0.9); }; })()""" % SKY)
@@ -24,9 +24,12 @@ cams = { 'net': "T.cam(B.P(B.s + 62, B.s + 40, 16), B.P(B.s, B.s * 0.2, B.H * 0.
          # the Major (TYPE=major): its model has the front at +X; the great dome stands over the crossing, a little behind the middle
          'major': "T.cam(B.O(B.M.len * 0.5 + 70, 95, 42), B.O(0, 0, 30), 55)", 'dome': "T.cam(B.O(-B.M.len * 0.05 + 30, 46, 62), B.O(-B.M.len * 0.05 - 4, 0, 50), 50)", 'majorfar': "T.cam(B.O(120, -260, 30), B.O(0, 0, 35), 40)", 'towers': "T.cam(B.O(B.M.len * 0.5 + 45, -30, 30), B.O(B.M.len * 0.5 - 6, 0, 36), 60)",
          # the CMA CGM tower beyond the level (level metres: x east, z south), from the north end of the playable part and from nearer
+         # the FRAC tower (centre district, level metres) and the roof of the Cité radieuse (LIEU=cite-radieuse: metres of its own district)
+         'frac': "T.cam(B.W(-968, -905, 12), B.W(-924, -846, 17), 62)", 'fracup': "T.cam(B.W(-935, -900, 44), B.W(-924, -846, 22), 55)", 'toit': "T.cam(B.W(672, 232, 78), B.W(645, 165, 50), 70)", 'toitpres': "T.cam(B.W(648, 175, 55), B.W(644, 150, 52), 75)",
          'cma': "T.cam(B.W(-1050, -1560, 40), B.W(-1100, -1878, 75), 50)", 'cmafar': "T.cam(B.W(-1330, 100, 60), B.W(-1100, -1878, 70), 22)" }
-await page.evaluate("(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === '%s'); B.M = M; B.W = (x, z, y) => new V(x / S + C.off.x, y / S + C.off.y, z / S + C.off.z); B.O = (lx, lz, y) => { const c = M.ax[0], s = M.ax[1]; return new V((M.x + lx * c - lz * s) / S + C.off.x, (M.base + y) / S + C.off.y, (M.z + lx * s + lz * c) / S + C.off.z); }; })()" % os.environ.get('TYPE', 'mucem'))
+await page.evaluate("(() => { const G = __game, V = G.drone.pos.constructor, C = G.city, S = C.col.S, M = C.data.head.landmarks.models.find((m) => m.type === '%s') || B.M; B.M = M; B.W = (x, z, y) => new V(x / S + C.off.x, y / S + C.off.y, z / S + C.off.z); B.O = (lx, lz, y) => { const c = M.ax[0], s = M.ax[1]; return new V((M.x + lx * c - lz * s) / S + C.off.x, (M.base + y) / S + C.off.y, (M.z + lx * s + lz * c) / S + C.off.z); }; })()" % os.environ.get('TYPE', 'mucem'))
 print('model', await J("({ type: B.M.type, len: B.M.len, wid: B.M.wid, top: B.M.top, base: B.M.base })"))
 for v in views:
+    if v.endswith('@nuit'): await page.evaluate("__game.setAmbiance('nuit')"); v = v[:-5]; SKY = 'nuit'
     await page.evaluate(cams[v]); d = await page.evaluate("T.shot()"); open('/home/claude/test/k42-%s-%s%s.jpg' % (v, SKY, TAG), 'wb').write(base64.b64decode(d.split(',')[1])); print('shot', v)
 print('LOGS', [l[:300] for l in logs if 'ERR_FAILED' not in l and 'ReadPixels' not in l][:8])
