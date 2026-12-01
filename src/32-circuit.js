@@ -3,16 +3,17 @@
    a circuit: kept on the device, raced like the level's own course with its own record, and written whole into an address
    (?niveau=global&circuit=a-5600.152.3570.270_…&t=83.42) that opens the game on it, with the sender's time to beat. No server: the gates are
    the link. A gate is x.y.z.heading, in tenths of a game unit and whole degrees; the first letter says air (a) or ground (s, the scooter). */
-const CIRC = { MIN: 2, MAX: 12, R_AIR: 0.5, R_SOL: 0.45, BACK: 5, LEVELS: ['marseille', 'bb', 'global'] };
+const CIRC = { MIN: 2, MAX: 12, MAXPRO: 64, R_AIR: 0.5, R_SOL: 0.45, BACK: 5, LEVELS: ['marseille', 'bb', 'global'] };
 const circ = { mine: { sol: false, gates: [] }, recu: null, cur: null, course: null, keep: null, group: new THREE.Group() };
 scene.add(circ.group); GAME_KEYS.add('KeyX'); GAME_KEYS.add('Backspace'); GAME_KEYS.add('KeyV');
+const circMax = () => (pro.on ? CIRC.MAXPRO : CIRC.MAX);                            // Pilote Pro lays long circuits; anyone can race one that came by a link
 const circOk = () => departOk() && CIRC.LEVELS.includes(world.cityId);
 const circIsOn = () => !!circ.course && world.courses === circ.course;
 const circEnc = (c) => (c.sol ? 's' : 'a') + c.gates.map((g) => [g[0] * 10, g[1] * 10, g[2] * 10, g[3] / DEG].map((v) => Math.round(v) || 0).join('.')).join('_');
 function circDec(s, min = CIRC.MIN) {
-  if (typeof s !== 'string' || s.length > 400 || !/^[as][-\d._]+$/.test(s)) return null;
+  if (typeof s !== 'string' || s.length > 2400 || !/^[as][-\d._]+$/.test(s)) return null;
   const gates = s.slice(1).split('_').map((t) => t.split('.').map((v) => (v === '' ? NaN : Number(v))));
-  if (gates.length < min || gates.length > CIRC.MAX || gates.some((g) => g.length !== 4 || !g.every(Number.isInteger) || Math.abs(g[0]) > 1e5 || Math.abs(g[2]) > 1e5 || Math.abs(g[1]) > 2e4 || Math.abs(g[3]) > 720)) return null;
+  if (gates.length < min || gates.length > CIRC.MAXPRO || gates.some((g) => g.length !== 4 || !g.every(Number.isInteger) || Math.abs(g[0]) > 1e5 || Math.abs(g[2]) > 1e5 || Math.abs(g[1]) > 2e4 || Math.abs(g[3]) > 720)) return null;
   return { sol: s[0] === 's', gates: gates.map((g) => [g[0] / 10, g[1] / 10, g[2] / 10, g[3] * DEG]) };
 }
 function circHash(c) { let h = 2166136261; for (const ch of circEnc(c)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0).toString(36); }
@@ -46,7 +47,7 @@ function circDrop() {
   if (!freeRoam()) { toast('Les portes de votre circuit se posent en mode Libre'); return; }
   const d = drone, sol = isCar(), m = circ.mine; if (d.state !== 'fly') return;
   if (m.gates.length && m.sol !== sol) { toast(m.sol ? 'Votre circuit est au sol : continuez en trottinette, ou effacez-le dans le menu' : 'Votre circuit est en l\'air : continuez en vol, ou effacez-le dans le menu'); return; }
-  if (m.gates.length >= CIRC.MAX) { toast('Douze portes : le circuit est complet'); return; }
+  if (m.gates.length >= circMax()) { toast(`${circMax()} portes : le circuit est complet${pro.on ? '' : ' (Pilote Pro en pose davantage)'}`); return; }
   const gr = world.groundAt(d.pos.x, d.pos.z), y = sol ? gr + CIRC.R_SOL : Math.max(d.pos.y, gr + CIRC.R_AIR + 0.1), q = (v) => Math.round(v * 10) / 10, last = m.gates[m.gates.length - 1];
   if (last && Math.hypot(last[0] - d.pos.x, last[1] - y, last[2] - d.pos.z) < 1.5) { toast('Trop près de la porte précédente : avancez un peu'); return; }
   m.sol = sol; m.gates.push([q(d.pos.x), q(y), q(d.pos.z), Math.round(d.yaw / DEG) * DEG]); circSave(); circDraft(); sfx.gate();
@@ -110,11 +111,20 @@ function circUi() {
     else if (toBeat) $('res-detail').textContent = `Temps à battre ${fmt(toBeat)} : ${gap < 0 ? 'battu de ' + (-gap).toFixed(2) + ' s' : 'manqué de ' + gap.toFixed(2) + ' s'} · ${game.record ? 'votre nouveau record' : 'votre record ' + fmt(circBest(circ.cur))}`;
   }
   const best = n >= CIRC.MIN ? circBest(m) : 0;
-  $('circ-txt').textContent = n ? `Votre circuit : ${n} porte${n > 1 ? 's' : ''} (${kind(m)})${best ? ' · votre temps ' + fmt(best) : ''}${n < CIRC.MIN ? ' · il en faut au moins deux' : n < CIRC.MAX ? ' · X en mode Libre pour en ajouter' : ''}`
-    : 'Votre circuit : en mode Libre, la touche X (ou le bouton « Porte ») pose une porte là où vous êtes, dans votre rue ou ailleurs. De 2 à 12 portes, puis un lien à envoyer : qui l\'ouvre court votre circuit.';
+  $('circ-txt').textContent = n ? `Votre circuit : ${n} porte${n > 1 ? 's' : ''} (${kind(m)})${best ? ' · votre temps ' + fmt(best) : ''}${n < CIRC.MIN ? ' · il en faut au moins deux' : n < circMax() ? ' · X en mode Libre pour en ajouter' : ''}`
+    : 'Votre circuit : en mode Libre, la touche X (ou le bouton « Porte ») pose une porte là où vous êtes, dans votre rue ou ailleurs. De 2 à ' + circMax() + ' portes, puis un lien à envoyer : qui l\'ouvre court votre circuit.';
   show('circ-run', n >= CIRC.MIN); show('circ-share', n >= CIRC.MIN); show('circ-undo', n); show('circ-clear', n); show('circ-off', on);
   $('circ-run').setAttribute('aria-pressed', String(on && circ.cur === m));
+  show('circ-lib', pro.on); if (pro.on) { const L = circLib(), s = $('circ-list'), was = s.value; s.textContent = ''; for (const c of L) { const o = document.createElement('option'); o.value = c.n; o.textContent = `${c.n} · ${(circDec(c.c, 1) || { gates: [] }).gates.length} portes`; s.append(o); } if (L.some((c) => c.n === was)) s.value = was; show('circ-list', L.length); show('circ-load', L.length); show('circ-del', L.length); show('circ-keep', n >= CIRC.MIN); show('circ-name', n >= CIRC.MIN); }
 }
+/* Pilote Pro: as many circuits as one likes, kept by name for each level */
+function circLib() { try { const L = JSON.parse(store.get(circStoreKey('s-')) || '[]'); return Array.isArray(L) ? L.filter((c) => c && typeof c.n === 'string' && circDec(c.c, 1)) : []; } catch { return []; } }
+function circLibSave(L) { store.set(circStoreKey('s-'), JSON.stringify(L)); circUi(); }
+function circKeep() { const m = circ.mine; if (!pro.on || m.gates.length < CIRC.MIN) return; const L = circLib(), name = ($('circ-name').value.trim() || `Circuit ${L.length + 1}`).slice(0, 40), i = L.findIndex((c) => c.n === name), e = { n: name, c: circEnc(m) }; if (i >= 0) L[i] = e; else L.push(e); $('circ-name').value = ''; circLibSave(L); $('circ-list').value = name; toast(`« ${name} » gardé`); }
+function circLoad() { const c = circLib().find((q) => q.n === $('circ-list').value), m = c && circDec(c.c, 1); if (!m) return; if (circIsOn() && circ.cur === circ.mine) circLeave(); circ.mine = m; circSave(); circDraft(); circUi(); toast(`« ${c.n} » repris : ${m.gates.length} portes`); }
+function circDel() { const n = $('circ-list').value; circLibSave(circLib().filter((c) => c.n !== n)); }
+$('circ-name').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Enter' || e.code === 'NumpadEnter') circKeep(); });      // typing a name is not flying
+$('circ-keep').addEventListener('click', circKeep); $('circ-load').addEventListener('click', circLoad); $('circ-del').addEventListener('click', circDel);
 $('btn-gate').addEventListener('click', circDrop);
 $('circ-run').addEventListener('click', () => circRun(circ.mine)); $('circ-share').addEventListener('click', () => circShare(circ.mine));
 $('circ-undo').addEventListener('click', circUndo); $('circ-clear').addEventListener('click', circClear); $('circ-off').addEventListener('click', circLeave);

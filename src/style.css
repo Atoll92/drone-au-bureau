@@ -183,6 +183,7 @@ label.btn{position:relative;cursor:pointer}
 #circ-recu{display:flex;flex-direction:column;gap:8px;padding-bottom:9px;border-bottom:1px solid var(--line)}
 .circ-btns{display:flex;gap:8px;flex-wrap:wrap}
 .circ-btns button{font-family:var(--font-osd);font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;background:transparent;border:1px solid var(--line);border-radius:4px;padding:7px 10px}
+#circ-name,#circ-list{background:var(--ink);color:var(--paper);border:1px solid var(--line);border-radius:4px;padding:6px 8px;font:inherit;font-size:13.5px;min-width:0;max-width:190px}
 .circ-btns button:hover,.circ-btns button[aria-pressed="true"]{border-color:var(--gate);color:var(--gate)}
 #touch{position:fixed;inset:0;pointer-events:none}
 #touch[hidden]{display:none}
