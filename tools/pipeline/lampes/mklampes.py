@@ -7,7 +7,7 @@ from pyproj import Transformer
 T = Transformer.from_crs(4326, 2154, always_xy=True); E0, N0 = 893107.82, 6247205.64
 d = json.load(open(sys.argv[1], encoding='utf8')); cats = d['cats']; P = d['pts']
 KIND = {'MAT': 0, 'MAT / MAT': 0, 'MEL SUR MAT': 0, 'MOBILIER URBAIN': 0, 'TREILLIS METALLIQUE': 0, 'FACADE': 1, 'MEL SUR FACADE': 1, 'MEL PROJECTEUR SUR FACADE': 9, 'POTEAU BOIS': 2, 'MEL SUR POTEAU BOIS': 2, 'POTEAU BETON': 2, 'MEL SUR POTEAU BETON': 2}
-BOX = (-2650, -1700, 1800, 4350); out = []; n = collections.Counter(); seen = set()
+BOX = (-2650, -3000, 1800, 6650); out = []; n = collections.Counter(); seen = set()
 for i in range(0, len(P), 3):
     c = cats[P[i + 2] % 100]; k = KIND.get(c, 9)
     if P[i + 2] >= 100 and k == 1 and c.startswith('MEL'): k = 9           # floodlights of the monuments

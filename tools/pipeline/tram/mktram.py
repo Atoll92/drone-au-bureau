@@ -23,7 +23,7 @@ def simp(pts, tol=0.25):                                   # Douglas-Peucker
         if h > best: best, bi = h, i
     return simp(pts[:bi + 1], tol)[:-1] + simp(pts[bi:], tol) if best > tol else [a, b]
 flat = lambda pts: [round(v, 2) for p in pts for v in p]
-BOX = (-2700, -1750, 1900, 4400)                           # the modelled districts and a margin (x0, z0, x1, z1)
+BOX = (-2700, -3050, 1900, 6700)                           # the modelled districts and a margin (x0, z0, x1, z1); since 1 December 2026 Arenc to the north (z -2950) and the Pointe Rouge to the south (z 6600)
 inbox = lambda p: BOX[0] < p[0] < BOX[2] and BOX[1] < p[1] < BOX[3]
 ways = []
 for w in way.values():
