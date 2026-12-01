@@ -11,6 +11,7 @@
   </div>
   <div class="corner tr">
     <div class="osd-btns">
+      <button type="button" id="btn-gate" hidden title="Poser ici une porte de votre circuit (X)">Porte</button>
       <button type="button" id="btn-cam" title="Changer de vue (C)">Vue FPV</button>
       <button type="button" id="btn-mode" title="Changer de mode (M)">Assisté</button>
       <button type="button" id="btn-photo" title="Enregistrer une photo de la vue (O)">Photo</button>
@@ -113,6 +114,11 @@
     <button type="button" id="play-course" aria-pressed="false"><b>Course</b><span>Les portes dans l'ordre, au chrono</span></button>
   </div>
   <button type="button" class="pick" id="btn-start" hidden title="Ouvre la carte du niveau : touchez l'endroit d'où partir"><span id="start-label">Départ : point d'origine</span><em>Choisir sur la carte</em></button>
+  <div id="circ" hidden>
+    <div id="circ-recu" hidden><p id="circ-recu-txt"></p><div class="circ-btns"><button type="button" id="circ-recu-run" aria-pressed="false">Courir ce circuit</button><button type="button" id="circ-recu-share" title="Le même circuit, avec votre meilleur temps à battre">Renvoyer avec mon temps</button><button type="button" id="circ-recu-drop">L'oublier</button></div></div>
+    <p id="circ-txt"></p>
+    <div class="circ-btns"><button type="button" id="circ-run" aria-pressed="false">Courir mon circuit</button><button type="button" id="circ-share" title="Un lien qui ouvre le jeu sur ce circuit, avec votre temps à battre s'il y en a un">Partager le lien</button><button type="button" id="circ-undo">Retirer la dernière porte</button><button type="button" id="circ-clear">Effacer</button><button type="button" id="circ-off">Course du niveau</button></div>
+  </div>
 
   <div class="seg" role="group" aria-label="Engin">
     <button type="button" id="craft-quad" aria-pressed="true"><b>Drone</b><span>Cinewhoop</span></button>

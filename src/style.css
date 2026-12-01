@@ -158,6 +158,14 @@ label.btn{position:relative;cursor:pointer}
 #rp-time{font-size:12.5px;font-variant-numeric:tabular-nums;text-shadow:0 0 2px #000}
 
 /* ---------- touch sticks ---------- */
+/* ---------- a circuit of one's own (menu) ---------- */
+#circ{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-left:4px solid var(--gate);border-radius:4px;background:var(--ink-2);padding:10px 12px;font-size:14.5px;line-height:1.35}
+#circ[hidden],#circ [hidden]{display:none}
+#circ p{margin:0}
+#circ-recu{display:flex;flex-direction:column;gap:8px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+.circ-btns{display:flex;gap:8px;flex-wrap:wrap}
+.circ-btns button{font-family:var(--font-osd);font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;background:transparent;border:1px solid var(--line);border-radius:4px;padding:7px 10px}
+.circ-btns button:hover,.circ-btns button[aria-pressed="true"]{border-color:var(--gate);color:var(--gate)}
 #touch{position:fixed;inset:0;pointer-events:none}
 #touch[hidden]{display:none}
 .stick{position:absolute;bottom:max(26px,env(safe-area-inset-bottom));width:132px;height:132px;border-radius:50%;

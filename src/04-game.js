@@ -336,7 +336,7 @@ async function setLevel(id) {
     if (world.city && !world.monde && world.cityId === id) return;
     levelBusy = true; scanStatus(id === 'bb' ? 'Chargement de Marseille BB (une quarantaine de Mo)…' : id === 'global' ? 'Chargement de Marseille global (une cinquantaine de Mo)…' : 'Chargement de Marseille…');
     const far = id !== 'marseille' || !document.getElementById('data-marseille'); if (far) loadBegin(id === 'bb' ? 'Marseille BB arrive' : 'Marseille arrive');
-    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); await departSync(); if (lien.note) { scanStatus(lien.note); lien.note = ''; } }
+    try { await new Promise((r) => setTimeout(r, 30)); if (world.monde && world.isScan) leaveScan(); await enterCity(id); scanStatus(''); syncLevelUi(); resetRun(); openMenu('menu'); circSync(); await departSync(); if (lien.note) { scanStatus(lien.note); lien.note = ''; } }
     catch (e) { console.error(e); scanStatus(`Le niveau Marseille n'a pas pu être chargé (${e.message}).`); if (world.city) { leaveCity(); backToOffice(); } }
     finally { if (far) loadEnd(); }
     levelBusy = false;
@@ -348,7 +348,7 @@ droneBlob.rotation.x = -Math.PI / 2; droneBlob.visible = false; droneBlob.userDa
 /* ------------------------------------------------------------------ game flow */
 const game = { state: 'menu', next: 0, time: 0, running: false, caught: 0, crashes: 0, prev: new V3(), orbit: 0, splits: [], best: null, record: false, safe: new V3(), safeYaw: 0, safeT: 0, hasSafe: false };
 const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`; };
-const bestKey = () => `drone-bureau-record-${world.isScan ? 'scan-' + scan.name : world.city ? (world.cityId === 'marseille' ? 'marseille-italie' : 'ville-' + world.cityId) : LEVEL_BUREAU.id}-${settings.craft}`;      // one record per level and craft (the first city level keeps the key it always had)
+const bestKey = () => (circIsOn() ? circRecKey(circ.cur) : `drone-bureau-record-${world.isScan ? 'scan-' + scan.name : world.city ? (world.cityId === 'marseille' ? 'marseille-italie' : 'ville-' + world.cityId) : LEVEL_BUREAU.id}-${settings.craft}`);      // one record per level and craft (the first city level keeps the key it always had)
 function loadBest() { try { const b = JSON.parse(store.get(bestKey()) || 'null'); return b && b.time > 0 && Array.isArray(b.splits) ? b : null; } catch { return null; } }
 const MEDAL_NAME = { or: 'Médaille d\'or', argent: 'Médaille d\'argent', bronze: 'Médaille de bronze' };
 function medalFor(t) { if (world.isScan || world.city) return null; const m = LEVEL_BUREAU.medals[settings.craft]; return t <= m.or ? 'or' : t <= m.argent ? 'argent' : t <= m.bronze ? 'bronze' : null; }
@@ -396,6 +396,7 @@ function openMenu(kind) {
     if (m) { res.className = 'medal-' + m; medal.textContent = MEDAL_NAME[m]; }
   } else res.hidden = true;
   const md = $('medals'); md.hidden = world.isScan || world.city || freeRoam(); if (!md.hidden) { const m = LEVEL_BUREAU.medals[settings.craft]; md.innerHTML = `<span class="m-or">Or ${fmt(m.or)}</span><span class="m-argent">Argent ${fmt(m.argent)}</span><span class="m-bronze">Bronze ${fmt(m.bronze)}</span>`; }
+  circUi();
 }
 function finishRun() {
   const best = loadBest(); game.record = !best || game.time < best.time;
@@ -445,6 +446,7 @@ function setPlaneMode(m, quiet) {
   if (!quiet) { labelSticks(); renderKeys(); }
 }
 function setPlay(p, quiet) {
+  if (p !== 'course') circOff();                                     // free roam gives the level its own course back
   settings.play = p === 'course' ? 'course' : 'libre'; store.set('drone-bureau-jeu', settings.play);
   $('play-libre').setAttribute('aria-pressed', String(freeRoam())); $('play-course').setAttribute('aria-pressed', String(!freeRoam()));
   world.gateGroup.visible = !freeRoam() && !livOn(); lightsOn(); renderKeys();
@@ -485,6 +487,7 @@ function renderKeys() {
   ];
   const pad = (isCar() ? [['R2 · L2', 'Accélérer · freiner, reculer'], ['Stick gauche', 'Tourner'], ['Croix', 'Saut (maintenue : plus haut), dérapage (maintenue en virage), figure en l\'air'], ['Stick droit haut · bas', 'Se pencher : en arrière pour le wheelie, en avant pour la roue avant'], ['L1', 'Turbo']] : isPlane() ? [['Stick gauche', 'Moteur et dérive'], ['Stick droit', settings.planeMode === 'mouse' ? 'Déplace la visée' : 'Manche : incliner, piquer, cabrer']] : [['Stick gauche', 'Gaz (haut, bas) et rotation (gauche, droite)'], ['Stick droit', 'Tangage et roulis : avancer, reculer, glisser']]).concat([['Croix · Options', 'Décoller, reprendre · pause'], ['Carré · Triangle', 'Revenir à la dernière porte · changer de vue']], settings.combat ? [[isCar() ? 'R1' : 'R2', 'Tirer (verrouillage auto près du viseur)'], ['Croix directionnelle ↑ ↓', 'Incliner le canon']] : []);
   if (world.city) rows.push(['L', 'Ambiances activées : passer à la suivante (heure dorée, plein jour, mistral, aube, orage, nuit)']);
+  if (circOk()) rows.push(['X', 'En mode Libre : poser ici une porte de votre circuit (Retour arrière : retirer la dernière). Le menu le fait courir et donne son lien']);
   rows.push(['O', 'Photo de la vue' + (world.city ? ', signée du nom de la rue' : '')]); rows.push(['J', 'Clip vidéo vertical de 12 secondes, prêt pour les réseaux']);
   if (settings.delivery && world.city) rows.push(['Livraison', 'S\'arrêter dans la zone orange pour prendre le colis, dans la verte pour le livrer'], ['F · clic gauche', 'Lancer le colis : livré s\'il traverse la colonne verte, bonus selon la distance'], ['K', 'Nouveau service']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
@@ -753,4 +756,4 @@ function start(saved) {
 }
 window.claude?.hot?.snapshot?.(() => ({ mode: settings.mode, cam: settings.cam, craft: settings.craft }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.__game = { touchBtn, touchSync, touchRelease, openMenu, resumeGame, THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };
+window.__game = { checkGate, finishRun, circ, circDrop, circRun, circEnc, circDec, circUrl, circIsOn, circSync, circBest, fmt, touchBtn, touchSync, touchRelease, openMenu, resumeGame, THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };

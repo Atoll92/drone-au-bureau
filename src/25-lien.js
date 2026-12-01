@@ -18,17 +18,20 @@ const plain = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().re
    so that a reload does not bring the player back there. A phone gets the small level: the whole city is too heavy to promise. */
 function lienBoot() {
   let q; try { q = new URLSearchParams(location.search); } catch { return; }
-  const lieu = LIEUX.find((l) => l[0] === (q.get('lieu') || '').toLowerCase()), d = (q.get('d') || '').split(',').map(Number), ciel = q.get('ciel');
-  let niv = lieu ? 'global' : q.get('niveau'), pt = lieu ? { x: lieu[2], z: lieu[3] } : d.length === 2 && d.every(Number.isFinite) ? { x: d[0], z: d[1] } : null;
+  const lieu = LIEUX.find((l) => l[0] === (q.get('lieu') || '').toLowerCase()), d = (q.get('d') || '').split(',').map(Number), ciel = q.get('ciel'); let cc = circDec(q.get('circuit') || '');
+  let niv = lieu ? 'global' : q.get('niveau') || (cc ? 'global' : null), pt = lieu ? { x: lieu[2], z: lieu[3] } : d.length === 2 && d.every(Number.isFinite) ? { x: d[0], z: d[1] } : null;
   if (!['bureau', 'marseille', 'bb', 'global'].includes(niv)) niv = null;
-  const strip = () => { try { for (const k of ['lieu', 'niveau', 'd', 'ciel', 'grand', 'nouveau']) q.delete(k); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } catch { /* the address stays as it is */ } };
+  const strip = () => { try { for (const k of ['lieu', 'niveau', 'd', 'ciel', 'grand', 'nouveau', 'circuit', 't']) q.delete(k); const s = q.toString(); history.replaceState(null, '', location.pathname + (s ? '?' + s : '') + location.hash); } catch { /* the address stays as it is */ } };
   if (!niv && !ciel) {                                                 // nothing asked: a first visit to the game on its site starts over Marseille, not in the office
     if (store.get('drone-bureau-niveau') || document.getElementById('data-marseille') || location.hostname === 'game.test') return;
     niv = 'global'; const vp = LIEUX[0]; pt = { x: vp[2], z: vp[3] };
   }
   if (q.get('nouveau') === '1' && store.get('drone-bureau-niveau')) { strip(); return; }      // « for a first visit only »: a player who already has a level keeps it
   if (niv) {
-    if (LITE && !TELEPHONE_GRAND && (niv === 'bb' || niv === 'global') && q.get('grand') !== '1') { niv = 'marseille'; pt = null; lien.note = "Sur téléphone, on commence par le quartier de la rue d'Italie. Toute la ville est dans « Niveau » : elle est lourde, mieux vaut un ordinateur."; }
+    if (LITE && !TELEPHONE_GRAND && (niv === 'bb' || niv === 'global') && q.get('grand') !== '1') { lien.note = cc ? "Ce circuit se court dans tout Marseille, trop lourd pour un téléphone : ouvrez son lien sur un ordinateur." : "Sur téléphone, on commence par le quartier de la rue d'Italie. Toute la ville est dans « Niveau » : elle est lourde, mieux vaut un ordinateur."; cc = null; niv = 'marseille'; pt = null; }
+    if (cc && CIRC.LEVELS.includes(niv)) {                              // a circuit sent by someone: kept for this level, and raced as soon as it opens
+      const t = parseFloat(q.get('t')); store.set('drone-bureau-circuit-recu-' + niv, JSON.stringify({ c: circEnc(cc), t: t > 0 && t < 36000 ? +t.toFixed(2) : 0 })); store.set('drone-bureau-circuit-ouvrir', niv); pt = null;
+    }
     store.set('drone-bureau-niveau', niv); store.set('drone-bureau-niveau-essai', '');
     if (pt && MAPS[niv]) { store.set('drone-bureau-depart-' + niv, JSON.stringify({ x: +pt.x.toFixed(2), z: +pt.z.toFixed(2) })); setPlay('libre', true); }
   }

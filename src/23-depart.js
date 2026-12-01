@@ -43,7 +43,7 @@ async function departApply(pt) {
     if (pt && !s) { missed = true; if (L && dist.cur !== 0) { await districtGoto(0); if (!live()) return false; } }
     if (s) { world.spawn.pos.set(s.x, world.groundAt(s.x, s.z), s.z); world.spawn.yaw = s.yaw; depart.at = { x: s.x, z: s.z }; const o = city.off, st = streetAt(s.x - o.x, s.z - o.z); depart.label = [st, L ? L[dist.cur].name : ''].filter(Boolean).join(' · '); }
     else { world.spawn.pos.copy(depart.home); world.spawn.yaw = depart.homeYaw; depart.at = null; depart.label = ''; }
-    scanStatus(missed ? "Pas de sol ferme près du point choisi : départ au point d'origine." : ''); if (missed) store.set(departKey(), '');
+    scanStatus(missed ? "Pas de sol ferme près du point choisi : départ au point d'origine." : ''); if (missed && freeRoam()) store.set(departKey(), ''); circAim();
     if (game.state !== 'play' && game.state !== 'replay') { resetRun(); game.orbit = 0; }
     return !missed;
   } catch (e) { console.error(e); if (live()) scanStatus(`Le départ choisi n'a pas pu être chargé (${e.message}).`); return false; }
@@ -52,7 +52,7 @@ async function departApply(pt) {
 /* after a level opens, or the way of playing changes: the saved start in free roam, the level's own on a course */
 function departSync() {
   if (!departOk()) { departUi(); return; }
-  const want = freeRoam() ? departSaved() : null;
+  const want = freeRoam() ? departSaved() : circStart();
   if (!want && !depart.at && (!dist.list || dist.cur === 0)) { departUi(); return; }
   return departApply(want);
 }
