@@ -93,8 +93,48 @@ function proLive() {
   U.live.textContent = `${gp.id.slice(0, 46)} · axes ${raw}` + (R ? ` · gaz ${Math.round(R.thr * 100)} % ${bar(R.thr * 2 - 1)}  lacet ${bar(R.yaw)}  tangage ${bar(R.pitch)}  roulis ${bar(R.roll)}` : pro.cfg.radio === 'pad' ? ' · lue comme une manette de jeu' : ' · pas assez d\'axes pour ce réglage');
 }
 function proUi() {
-  const box = $('pro'); box.hidden = !pro.on; $('mode-acro').hidden = !pro.on; if (!pro.on) return; if (!pro.ui) proBuild(); const U = pro.ui, W = pro.wiz;
+  const box = $('pro'); box.hidden = !pro.on; $('mode-acro').hidden = !pro.on; $('rp-4k').hidden = !pro.on; if (!pro.on) return; if (!pro.ui) proBuild(); const U = pro.ui, W = pro.wiz;
   U.radio.value = pro.cfg.radio; U.rates.value = PRO.RATES[pro.cfg.rates] ? pro.cfg.rates : 'custom'; U.rows.forEach((r) => r._sync()); U.assign.textContent = W ? 'Annuler l\'assignation' : 'Assigner les manches…';
   U.step.hidden = !W; if (W) U.step.textContent = W.rest > 0 ? `${W.i} sur 4 · relâchez les manches…` : `${W.i + 1} sur 4 · ${PRO.STEPS[W.i][1]}, et tenez-le une demi-seconde`;
   proCurve();
 }
+
+/* ---- a replay written to a film, frame after frame (the button « Export 4K » of the replay)
+   Not a recording of the screen: the renderer is set to the size of the film (3840 × 2160, or the largest the browser's encoder takes),
+   the replay is stepped a thirtieth of a second at a time however long each frame takes to draw, and every frame goes through WebCodecs
+   into an MP4 (vendor/mp4-muxer, MIT). Written straight to a file the pilot chooses where the browser allows it, otherwise kept in
+   memory and downloaded. No sound. A second press stops it and keeps what is done. */
+async function proExport(opt = {}) {
+  if (pro.exp) { pro.exp.stop = true; return null; }
+  if (game.state !== 'replay') return null;
+  if (!window.VideoEncoder || !window.VideoFrame) { toast('Ce navigateur ne sait pas encoder un film image par image : il faut Chrome ou Edge sur ordinateur'); return null; }
+  const fps = opt.fps || 30, sizes = opt.w ? [[opt.w, opt.h]] : [[3840, 2160], [2560, 1440], [1920, 1080]]; let cfg = null;
+  for (const [w, h] of sizes) { for (const codec of ['avc1.640034', 'avc1.640033', 'avc1.64002A', 'avc1.42E01F', 'vp09.00.51.08', 'vp09.00.40.08']) { const c = { codec, width: w, height: h, bitrate: opt.bitrate || Math.round(w * h * fps * 0.14), framerate: fps }; try { if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } } catch { /* next */ } } if (cfg) break; }
+  if (!cfg) { toast('Aucun encodeur vidéo utilisable dans ce navigateur'); return null; }
+  const W = cfg.width, H = cfg.height, name = `tarpin-haut-replay-${W}x${H}.mp4`; let handle = null;
+  if (window.showSaveFilePicker && !opt.memory) { try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Film MP4', accept: { 'video/mp4': ['.mp4'] } }] }); } catch (e) { if (e && e.name === 'AbortError') return null; handle = null; } }
+  let MX; try { MX = await import('./vendor/mp4-muxer/mp4-muxer.mjs'); } catch (e) { console.error(e); toast('Le module d\'écriture du film n\'a pas pu être chargé'); return null; }
+  if (game.state !== 'replay' || pro.exp) return null;
+  const stream = handle ? await handle.createWritable() : null, target = stream ? new MX.FileSystemWritableFileStreamTarget(stream) : new MX.ArrayBufferTarget();
+  const muxer = new MX.Muxer({ target, video: { codec: cfg.codec.startsWith('avc') ? 'avc' : 'vp9', width: W, height: H, frameRate: fps }, fastStart: stream ? false : 'in-memory' });
+  let err = null; const enc = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: (e) => { err = e; } }); enc.configure(cfg);
+  const X = pro.exp = { stop: false, now: 0, n: 0 }, pr = renderer.getPixelRatio(), max = Math.min(opt.sec || 90, rp.dur), btn = $('rp-4k'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false); camera.aspect = W / H; camera.updateProjectionMatrix(); if (fx.composer) { fx.composer.setPixelRatio(1); fx.composer.setSize(W, H); }
+  seekReplay(0, false); rp.paused = false; rp.speed = 1; X.now = last = performance.now();
+  try {
+    for (let i = 0; i < max * fps * 4 && !X.stop && !err && game.state === 'replay'; i++) {
+      X.now += 1000 / fps; frame(X.now);
+      const vf = new VideoFrame(renderer.domElement, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) }); enc.encode(vf, { keyFrame: i % (fps * 2) === 0 }); vf.close(); X.n = i + 1;
+      if (i % 3 === 0) btn.textContent = `Export ${Math.min(99, Math.round(rp.t / max * 100))} % · arrêter`;
+      while (enc.encodeQueueSize > 3) await wait(4); await wait(0);
+      if (rp.t >= max - 1.5 / fps) break;
+    }
+  } finally { renderer.setPixelRatio(pr); resize(); last = performance.now(); pro.exp = null; btn.textContent = 'Export 4K'; }
+  try { await enc.flush(); enc.close(); muxer.finalize(); if (err) throw err;
+    if (stream) { await stream.close(); toast(`Film écrit : ${X.n} images en ${W} × ${H}`); return { frames: X.n, w: W, h: H, codec: cfg.codec, file: true }; }
+    const blob = new Blob([target.buffer], { type: 'video/mp4' });
+    if (!opt.keep) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); toast(`Film prêt : ${X.n} images en ${W} × ${H}, ${(blob.size / 1e6).toFixed(1)} Mo`); }
+    return { frames: X.n, w: W, h: H, codec: cfg.codec, bytes: blob.size, blob: opt.keep ? blob : null, head: new TextDecoder().decode(new Uint8Array(await blob.slice(4, 12).arrayBuffer())) };
+  } catch (e) { console.error(e); try { if (stream) await stream.abort(); } catch { /* gone */ } toast(`L'export a échoué (${e.message || e})`); return null; }
+}
+$('rp-4k').addEventListener('click', () => { proExport(); });
