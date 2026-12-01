@@ -60,7 +60,7 @@ function startReplay() {
   rp.live = snapLive(); rp.from = game.menuKind || 'menu'; rp.dur = (rec.n - 1) / REC_HZ; rp.speed = 1; rp.paused = false; rp.cuts = 0; rp.passes = [];
   for (let i = 1; i < rec.n; i++) { const a = rec.data[i * RS + 9], b = rec.data[(i - 1) * RS + 9]; if (a === b + 1) rp.passes.push({ t: i / REC_HZ, idx: b }); }
   seekReplay(0, true);
-  game.state = 'replay'; unlockMouse(); $('menu').hidden = true; $('osd').hidden = true; $('touch').hidden = true; $('replay').hidden = false; initAudio();
+  game.state = 'replay'; unlockMouse(); $('menu').hidden = true; $('osd').hidden = true; $('touch').hidden = true; touchRelease(); $('replay').hidden = false; initAudio();
   $('rp-play').textContent = 'Pause'; $('rp-speed').textContent = 'Vitesse 1×';
 }
 function stopReplay() { rp.onboard = false; $('replay').hidden = true; restoreLive(rp.live); openMenu(rp.from); }

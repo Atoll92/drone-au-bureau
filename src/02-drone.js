@@ -20,6 +20,7 @@ const input = { throttle: 0, yaw: 0, pitch: 0, roll: 0, brake: 0, boost: 0, lean
 const aim = { yaw: 0, pitch: 0 };                       // world angles of the aim direction
 const mouse = { dx: 0, dy: 0, locked: false, wasLocked: false, nx: 0, ny: 0, seen: false };
 const touchAxes = { lx: 0, ly: 0, rx: 0, ry: 0, active: false };
+const touchBtn = { hop: false, boost: false, fire: false };      // the buttons beside the sticks: what Space, Shift and F do on a keyboard
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'KeyC', 'KeyM', 'KeyR', 'KeyN', 'Escape', 'KeyP', 'ShiftRight', 'KeyB', 'KeyL']);
 window.addEventListener('keydown', (e) => {
   if (game.state === 'replay') { if (!e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat) { if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); replayKey(e.code); } return; }
@@ -69,6 +70,27 @@ function bindStick(el, ax, ay) {
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 bindStick($('stick-l'), 'lx', 'ly'); bindStick($('stick-r'), 'rx', 'ry');
+function bindTouchBtn(el, key) {
+  let id = null;
+  const end = (e) => { if (e.pointerId !== id) return; id = null; touchBtn[key] = false; el.classList.remove('on'); };
+  el.addEventListener('pointerdown', (e) => { id = e.pointerId; try { el.setPointerCapture(id); } catch { /* not capturable */ } touchBtn[key] = true; el.classList.add('on'); try { navigator.vibrate?.(8); } catch { /* no haptics */ } e.preventDefault(); });
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+bindTouchBtn($('tb-hop'), 'hop'); bindTouchBtn($('tb-boost'), 'boost'); bindTouchBtn($('tb-fire'), 'fire');
+/* A finger still down when the menu or the replay hides the controls never sends its release there: let go of everything. */
+function touchRelease() {
+  touchAxes.lx = touchAxes.ly = touchAxes.rx = touchAxes.ry = 0; touchBtn.hop = touchBtn.boost = touchBtn.fire = false;
+  for (const el of $('touch').children) { el.classList.remove('on'); const k = el.querySelector('i'); if (k) k.style.transform = ''; }
+}
+/* Which buttons the craft has: jump and turbo on the scooter, the throw when there is a bag on board or a cannon. */
+function touchSync() {
+  if (!touchAxes.active || $('touch').hidden) return;
+  const car = isCar(), bag = livOn() && liv.state === 'drop' && !liv.shot, fire = bag || settings.combat, T = $('touch'), set = (el, show) => { if (el.hidden === show) el.hidden = !show; };
+  set($('tb-hop'), car); set($('tb-boost'), car); set($('tb-fire'), fire); if (!fire) touchBtn.fire = false;
+  if (T.classList.contains('air') === car) T.classList.toggle('air', !car);
+  const f = $('tb-fire'), word = bag ? 'Lancer' : 'Tirer'; if (fire && f.textContent !== word) { f.textContent = word; f.setAttribute('aria-label', word); }
+  if (car) { const b = $('tb-boost'), empty = !(drone.gauge > 0.01); if (b.classList.contains('empty') !== empty) b.classList.toggle('empty', empty); }
+}
 window.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch' && !touchAxes.active) { touchAxes.active = true; if (game.state === 'play') $('touch').hidden = false; labelSticks(); }
 }, true);
@@ -116,7 +138,7 @@ function readInput(dt) {
     let t = clamp(k('ArrowUp', 'ArrowDown') + k('KeyW', 'KeyS'), -1, 1), st = clamp(k('ArrowRight', 'ArrowLeft') + k('KeyD', 'KeyA'), -1, 1);
     const trig = gas || brk;                                      // R2 gas, L2 brake then reverse, left stick steers (as in most racing games)
     if (analog) { if (trig) t = gas - brk; else if (ly) t = ly; if (lx || rx) st = lx || rx; }
-    input.throttle = analog && (trig || ly) ? t : ramp(input.throttle, t, 9); input.roll = analog && (lx || rx) ? st : ramp(input.roll, st, 8); input.brake = keys.has('Space') || padHop ? 1 : 0; input.boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || padBoost ? 1 : 0;
+    input.throttle = analog && (trig || ly) ? t : ramp(input.throttle, t, 9); input.roll = analog && (lx || rx) ? st : ramp(input.roll, st, 8); input.brake = keys.has('Space') || padHop || touchBtn.hop ? 1 : 0; input.boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || padBoost || touchBtn.boost ? 1 : 0;
     input.lean = analog && Math.abs(ry) > 0.12 ? clamp(-ry * 1.15, -1, 1) : ramp(input.lean, k('KeyQ', 'KeyE'), 14);       // the rider's weight: back to lift the front wheel, forward for the rear one
   } else if (planeMouse) {
     if (analog) { lookX += expo(rx) * 2.4 * dt; lookY -= expo(ry) * 1.7 * dt; }

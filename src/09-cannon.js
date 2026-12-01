@@ -145,7 +145,7 @@ function fire() {
   boomLight(mp, 3, 2.5); cannon.shots++; csnd.fire();
 }
 function fireWanted() {
-  let want = keys.has('KeyF') || cannon.mouseDown, tilt = (keys.has('KeyT') ? 1 : 0) - (keys.has('KeyG') ? 1 : 0);
+  let want = keys.has('KeyF') || cannon.mouseDown || touchBtn.fire, tilt = (keys.has('KeyT') ? 1 : 0) - (keys.has('KeyG') ? 1 : 0);
   try {
     for (const gp of navigator.getGamepads ? navigator.getGamepads() : []) {
       if (!gp || !gp.connected) continue; const b = gp.buttons;

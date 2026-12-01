@@ -166,6 +166,23 @@ label.btn{position:relative;cursor:pointer}
 .stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:rgba(243,239,228,.75)}
 .stick span{position:absolute;left:0;right:0;top:-22px;text-align:center;font-family:var(--font-osd);font-size:11px;letter-spacing:.08em;
   text-transform:uppercase;color:var(--paper);text-shadow:0 0 2px #000}
+/* touch buttons: round the right stick on the scooter (jump, turbo, throw), over the left one in the air (throw) */
+.tbtn{position:absolute;display:flex;align-items:center;justify-content:center;width:64px;height:64px;border-radius:50%;
+  border:1px solid rgba(243,239,228,.5);background:rgba(12,24,34,.28);pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;
+  font-family:var(--font-osd);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--paper);text-shadow:0 0 2px #000}
+.tbtn[hidden]{display:none}
+.tbtn.on{background:rgba(255,122,26,.6);border-color:var(--gate);transform:scale(.94)}
+.tbtn.empty{opacity:.4}
+.tbtn.hop{width:78px;height:78px;right:166px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 72px)}
+.tbtn.boost{right:128px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 156px)}
+.tbtn.fire{right:40px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 168px)}
+#touch.air .tbtn.fire{right:auto;left:56px}
+@media (max-width:520px){            /* a phone held upright: no room beside the stick, the buttons go over it */
+  .tbtn.hop{right:22px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 164px)}
+  .tbtn.boost{right:110px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 164px)}
+  .tbtn.fire{right:22px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 252px)}
+  #touch.air .tbtn.fire{left:56px;bottom:calc(max(26px,env(safe-area-inset-bottom)) + 164px)}
+}
 
 @media (max-width:520px){
   #menu{padding:20px 16px;border-right:0;background:rgba(12,24,34,.93)}

@@ -361,7 +361,7 @@ function resetRun() {
 function startHint() {
   if (!world.gateList.length && !world.city) return ['Vol libre', 'Aucune porte sur ce scan'];
   const t = freeRoam() ? (isCar() ? 'Balade libre' : 'Vol libre') : isCar() ? 'Zou !' : 'Gaz !';
-  if (isCar()) return [t, touchAxes.active ? 'Stick gauche pour accélérer' : 'Flèches pour rouler, Espace pour sauter et déraper, Maj pour le turbo'];
+  if (isCar()) return [t, touchAxes.active ? 'Stick gauche pour rouler, boutons Saut et Turbo à droite' : 'Flèches pour rouler, Espace pour sauter et déraper, Maj pour le turbo'];
   if (isPlane()) return [t, touchAxes.active ? 'Stick gauche vers le haut pour lancer' : settings.planeMode === 'mouse' ? 'Maintenez Z (W) pour lancer, visez à la souris' : 'Maintenez Z (W) pour lancer, flèches pour piloter'];
   if (settings.mode === 'mouse') return [t, 'Espace pour monter, Z (W) pour avancer'];
   if (settings.mode === 'assist' && !touchAxes.active) return [t, 'Z (W) pour monter, flèches pour avancer'];
@@ -380,7 +380,7 @@ function resumeGame() { game.state = 'play'; $('menu').hidden = true; $('osd').h
 function openMenu(kind) {
   game.state = kind === 'pause' ? 'paused' : kind === 'finished' ? 'finished' : 'menu'; game.menuKind = kind;
   unlockMouse(); renderKeys(); $('btn-replay').hidden = !hasReplay(); $('replay').hidden = true;
-  $('menu').hidden = false; $('touch').hidden = true; setMotorSound(0, 0);
+  $('menu').hidden = false; $('touch').hidden = true; touchRelease(); setMotorSound(0, 0);
   $('osd').hidden = true;
   $('scanbar').hidden = !world.isScan || world.monde || kind === 'pause'; $('add-label').hidden = !world.isScan || world.monde || kind === 'pause';
   $('btn-play').textContent = kind === 'pause' ? 'Reprendre' : kind === 'finished' ? 'Rejouer' : 'Décoller';
@@ -488,6 +488,8 @@ function renderKeys() {
   rows.push(['O', 'Photo de la vue' + (world.city ? ', signée du nom de la rue' : '')]); rows.push(['J', 'Clip vidéo vertical de 12 secondes, prêt pour les réseaux']);
   if (settings.delivery && world.city) rows.push(['Livraison', 'S\'arrêter dans la zone orange pour prendre le colis, dans la verte pour le livrer'], ['F · clic gauche', 'Lancer le colis : livré s\'il traverse la colonne verte, bonus selon la distance'], ['K', 'Nouveau service']);
   if (settings.combat) rows.push(['F · clic gauche', 'Tirer : le canon suit la caméra, verrouille la cible la plus proche du viseur'], ['T / G', 'Incliner le canon vers le haut, le bas']);
+  if (isCar()) pad.push(['Tactile : Saut · Turbo', 'Les boutons près du stick droit : Saut fait tout ce que fait Espace (maintenu : plus haut ; en virage : dérapage ; en l\'air : figure), Turbo se maintient']);
+  if (settings.combat || (settings.delivery && world.city)) pad.push(['Tactile : Lancer · Tirer', 'Le bouton paraît quand il y a un colis à bord ou un canon : à droite en trottinette, au-dessus du stick gauche en vol']);
   const el = $('keys'); el.textContent = '';
   const group = (title, list) => { const g = document.createElement('div'); g.className = 'grp'; g.textContent = title; el.appendChild(g); for (const [k, v] of list) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; el.append(dt, dd); } };
   group('Clavier et souris', rows); group('Manette ou tactile', pad);
@@ -617,6 +619,7 @@ function updateHud(dt) {
     if (show) { const R = 34; $('sb-l').style.transform = `translate(${(input.yaw * R).toFixed(1)}px,${(-input.throttle * R).toFixed(1)}px)`; $('sb-r').style.transform = `translate(${(input.roll * R).toFixed(1)}px,${(-input.pitch * R).toFixed(1)}px)`;
       $('sb-thr').textContent = `${Math.round(clamp(drone.thrust / (G * 2.2), 0, 1) * 100)} %`; } }
   if (game.state !== 'play') return;
+  touchSync();
   const d = drone, plane = isPlane(), fpv = viewOf() === 'fpv' && d.state !== 'held', h = window.innerHeight, w = window.innerWidth;
   const car = isCar();
   $('reticle').style.display = fpv && !plane && !car ? '' : 'none';
@@ -750,4 +753,4 @@ function start(saved) {
 }
 window.claude?.hot?.snapshot?.(() => ({ mode: settings.mode, cam: settings.cam, craft: settings.craft }));
 if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {});
-window.__game = { THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };
+window.__game = { touchBtn, touchSync, touchRelease, openMenu, resumeGame, THREE, LITE, clip, clipToggle, clipStop, trafic, updateTrafic, bus, updateBus, lampes, updateBateaux, boats, BATEAU, updateTram, port, tram, PAQUEBOT, TRAM, lien, lienHere, lienShare, photo, photoAsk, loadUi, watchFrameRate, LIEUX, ruesFind, setAmbChoice, AMBIANCES, FLOCK, amb, FEU, concert, CONCERT, VELO_M, musicStream, camera, audio, depart, departApply, departSpot, departOpen, departRects, setPlay, settings, districtGoto, velo, DISTRICTS, dist, districtUpdate, districtBuild, districtSwap, loadCityData, streetAt, scene, touchAxes, FEU_M, longchamp, liv, LIV, livReset, livNewOrder, setDelivery, updateDelivery, livStreet, pointAt, livThrow, WH, trott, updateFacadeLod, citySurf, collide: collideSphere, sard, fete, feu, FETE, FEU, feuHit, explode, updateFeu, updateFete, audio, initAudio, tick, trott, setAmbiance, setAmbChoice2: setAmbChoice, amb, fx, setQuality, QUALITY, frame, cine, lights, setCombat, cannon, canvas, applyAmbiance, respawnDrone, updateHud, renderer, pointBlocked, camera, scene, readInput, setPlaneMode, aim, mouse, setCraft, setMode, setDogAsleep, rec, rp, startReplay, stopReplay, seekReplay, updateReplay, replayCamera, game, drone, dog, world, input, keys, scan, settings, fx, lights, startGame, loadScanFile, setLevel, city, recents, readInput, cannon, targets, setCombat, place, startPlacement, applyPlacement, drawPlacement, tick, placeDrone, findPath, navFree, setQuality, camera };
