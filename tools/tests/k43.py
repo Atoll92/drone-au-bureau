@@ -1,4 +1,4 @@
-# The seven districts of Marseille global are all in the list, and the link to the Vélodrome opens the level on « Prado · Vélodrome »
+# The eleven districts of Marseille global are all in the list, and the link to the Vélodrome opens the level on « Prado · Vélodrome »
 # (src/20-districts.js). Written after that district had dropped out of the list for a few hours: a comment set in the middle of the
 # line had swallowed its entry, and no test counted the districts.
 import json

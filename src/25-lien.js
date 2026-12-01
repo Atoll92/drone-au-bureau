@@ -4,7 +4,7 @@
 const MARQUE = 'Tarpin Haut';                                         // the name of the game: « tarpin », Marseille for « very »
 const SITE = 'atoll92.github.io/drone-au-bureau';                    // printed on the photos
 const LIEUX = [                                                      // slug, name, x, z (level axes of « Marseille global », game units)
-  ['vieux-port', 'Vieux-Port', -83, 75.8], ['mucem', 'MUCEM · fort Saint-Jean', -331.6, 45.8], ['bonne-mere', 'Notre-Dame de la Garde', -140.6, 389], ['velodrome', 'Stade Vélodrome', 337.5, 747.1],
+  ['vieux-port', 'Vieux-Port', -83, 75.8], ['mucem', 'MUCEM · fort Saint-Jean', -331.6, 45.8], ['arenc', 'Arenc · tour CMA CGM', -262, -462], ['pointe-rouge', 'Pointe Rouge', -175, 1490], ['bonne-mere', 'Notre-Dame de la Garde', -140.6, 389], ['velodrome', 'Stade Vélodrome', 337.5, 747.1],
   ['vallon-des-auffes', 'Vallon des Auffes', -560, 357], ['plages-du-prado', 'Plages du Prado · David', -59.3, 1052], ['cite-radieuse', 'Cité radieuse', 373.8, 1004.6], ['longchamp', 'Palais Longchamp', 299.2, -180.4],
   ['panier', 'Le Panier', -230.9, -49], ['la-plaine', 'La Plaine', 151.1, 91], ['cours-julien', 'Cours Julien', 97.2, 123.2], ['saint-charles', 'Gare Saint-Charles', 28.9, -122.2], ['canebiere', 'La Canebière', 6.8, 23.1],
   ['pharo', 'Palais du Pharo', -386, 129.4], ['borely', 'Parc Borély', 98.3, 1035.2], ['catalans', 'Plage des Catalans', -462.6, 215.1], ['castellane', 'Place Castellane', 111.4, 325.8], ['major', 'La Major', -283.2, -32.1],

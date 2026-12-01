@@ -189,7 +189,13 @@ function farTower(D, G, S) {
     for (let r = -4; r <= 4; r++) for (let c = -4; c <= 4; c++) if (Math.max(Math.abs(r), Math.abs(c)) === 4) ring.push(D.ctx[(row + r) * m + col + c]);
     ring.sort((a, b) => a - b); const base = ring[ring.length >> 1];                                                          // the ground round the tower: the middle height of the cells 80 m away
     for (let r = -3; r <= 3; r++) for (let c = -3; c <= 3; c++) { const i = (row + r) * m + col + c; if (D.ctx[i] > base + 250) D.ctx[i] = base; }          // whatever stands more than 25 m over it there is the spike
-    const y0 = (C.zmin - D.head.alt0 + base / 10) / S, g = new THREE.Group(), fl = 37, ppm = 3;
+    const y0 = (C.zmin - D.head.alt0 + base / 10) / S, g = towerModel(T.h);
+    g.scale.setScalar(1 / S); g.position.set(T.x / S, y0, T.z / S); g.rotation.y = T.yaw; G.add(g); farTower.g = g; if (farTower.real) g.visible = false;      // the district of Arenc is on show: the real tower stands there
+  }
+}
+/* the two glass bodies of the tower, in metres, standing on y = 0, their long sides along Z */
+function towerModel(h, low) {
+  const T = { h, low }, g = new THREE.Group(), fl = 37, ppm = 3;
     const skin = (wM) => { const c = newCanvas(Math.round(wM * ppm), Math.round(T.h * ppm)), x = c.getContext('2d'), W = c.width, H = c.height, e = newCanvas(W, H), y = e.getContext('2d'); x.fillStyle = '#5b7482'; x.fillRect(0, 0, W, H); y.fillStyle = '#000'; y.fillRect(0, 0, W, H);
       const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(150,190,215,0.5)'); gr.addColorStop(0.5, 'rgba(110,140,160,0.12)'); gr.addColorStop(1, 'rgba(40,52,62,0.35)'); x.fillStyle = gr; x.fillRect(0, 0, W, H);
       for (let f = 0; f < fl; f++) { const fy = f * H / fl; x.fillStyle = 'rgba(22,30,38,0.55)'; x.fillRect(0, fy, W, Math.max(1, H / fl * 0.22)); for (let u = 0; u < W;) { const span = (6 + Math.random() * 22) * ppm, lit = Math.random() < 0.62; if (lit) { y.fillStyle = `rgba(214,232,255,${0.35 + Math.random() * 0.6})`; y.fillRect(u, fy + H / fl * 0.3, span - ppm, H / fl * 0.6); } u += span; } }
@@ -202,8 +208,7 @@ function farTower(D, G, S) {
       for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
       g.add(new THREE.Mesh(geo, skin(per))); const cap = new THREE.Mesh(new THREE.BoxGeometry(hw * 1.9, 1.2, hd * 1.9), new THREE.MeshStandardMaterial({ color: 0x2b333a, roughness: 0.7 })); cap.position.set(cx, h, 0); g.add(cap); };
-    body(9.5, 15, T.h, -8.5); body(8, 14, T.h * 0.9, 9.5);
+    body(9.5, 15, T.h, -8.5); body(8, 14, T.h * (T.low || 0.9), 9.5);
     const seam = new THREE.Mesh(new THREE.BoxGeometry(3.2, T.h * 0.93, 22), new THREE.MeshStandardMaterial({ color: 0x1b2127, roughness: 0.6, metalness: 0.3 })); seam.position.set(0.6, T.h * 0.465, 0); g.add(seam);
-    g.scale.setScalar(1 / S); g.position.set(T.x / S, y0, T.z / S); g.rotation.y = T.yaw; G.add(g);
-  }
+  return g;
 }
