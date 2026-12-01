@@ -5,7 +5,7 @@
    the link. A gate is x.y.z.heading, in tenths of a game unit and whole degrees; the first letter says air (a) or ground (s, the scooter). */
 const CIRC = { MIN: 2, MAX: 12, R_AIR: 0.5, R_SOL: 0.45, BACK: 5, LEVELS: ['marseille', 'bb', 'global'] };
 const circ = { mine: { sol: false, gates: [] }, recu: null, cur: null, course: null, keep: null, group: new THREE.Group() };
-scene.add(circ.group); GAME_KEYS.add('KeyX'); GAME_KEYS.add('Backspace');
+scene.add(circ.group); GAME_KEYS.add('KeyX'); GAME_KEYS.add('Backspace'); GAME_KEYS.add('KeyV');
 const circOk = () => departOk() && CIRC.LEVELS.includes(world.cityId);
 const circIsOn = () => !!circ.course && world.courses === circ.course;
 const circEnc = (c) => (c.sol ? 's' : 'a') + c.gates.map((g) => [g[0] * 10, g[1] * 10, g[2] * 10, g[3] / DEG].map((v) => Math.round(v) || 0).join('.')).join('_');

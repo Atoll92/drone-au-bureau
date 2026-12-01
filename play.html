@@ -390,6 +390,7 @@ a.link{text-decoration:none}
   </div>
   <div class="corner tr">
     <div class="osd-btns">
+      <button type="button" id="btn-again" hidden title="Revoir le dernier long lancer (V)">Revoir</button>
       <button type="button" id="btn-gate" hidden title="Poser ici une porte de votre circuit (X)">Porte</button>
       <button type="button" id="btn-cam" title="Changer de vue (C)">Vue FPV</button>
       <button type="button" id="btn-mode" title="Changer de mode (M)">Assisté</button>
@@ -1399,6 +1400,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyL' && world.city && game.state === 'play') nextAmbiance(true);
   else if (e.code === 'KeyK' && game.state === 'play' && livOn()) { livReset(); toast('Nouveau service : cinq minutes'); }
   else if (e.code === 'KeyX') circDrop();
+  else if (e.code === 'KeyV' && game.state === 'play') livAgain();
   else if (e.code === 'Backspace' && game.state === 'play' && freeRoam()) circUndo();
   else if (e.code === 'KeyR' && game.state === 'play') respawnDrone(true);
   else if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') openMenu('pause'); else if (game.state === 'paused') resumeGame(); }
@@ -2397,7 +2399,7 @@ function startReplay() {
   game.state = 'replay'; unlockMouse(); $('menu').hidden = true; $('osd').hidden = true; $('touch').hidden = true; touchRelease(); $('replay').hidden = false; initAudio();
   $('rp-play').textContent = 'Pause'; $('rp-speed').textContent = 'Vitesse 1×';
 }
-function stopReplay() { rp.onboard = false; $('replay').hidden = true; restoreLive(rp.live); openMenu(rp.from); }
+function stopReplay() { livReplayEnd(); rp.onboard = false; $('replay').hidden = true; restoreLive(rp.live); openMenu(rp.from); }
 function seekReplay(t, fade) {
   rp.t = clamp(t, 0, rp.dur); rp.shot = null; rp.slow = 1; rp.lastNext = -1; rp.lastDog = -1; rp.crashT = -9; rp.wasCrash = false; if (fade) fx.fade = 0;
   rp.evI = rec.events.findIndex((e) => e[0] >= rp.t); if (rp.evI < 0) rp.evI = rec.events.length;
@@ -2537,6 +2539,7 @@ function directReplay(dt) {
   if (cut) pickShot();
 }
 function replayCamera(dt) {
+  if (livReplayCam()) return;                                                          // a long throw seen again: the camera by the customer's door
   const s = rp.shot; if (!s) return; const P = drone.pos, V = drone.vel, now = performance.now() * 0.001, tl = rp.t - s.t0;
   rp.onboard = s.kind === 'onboard';
   if (rp.onboard) {
@@ -5267,7 +5270,7 @@ function livNewOrder(quiet) {
 const livMult = () => 1 + 0.05 * Math.min(5, liv.streak);
 function livFare(o, t, dmg) { const late = t / o.par, tip = o.tipMax * clamp((1.6 - late) / 0.6, 0, 1) * Math.max(0, 1 - 0.34 * dmg), express = late <= 0.75 && !dmg ? 1.5 : 0; return { tip, express, total: (o.base + tip + express) * livMult(), late }; }
 function livReset() {
-  livPrepare(); Object.assign(liv, { state: 'off', order: null, clock: LIV.SHIFT, started: false, last: false, over: false, earned: 0, n: 0, streak: 0, hold: 0, t: 0, dmg: 0, hasSafe: false, lastFrom: null, sig: '', shot: null, fireWas: true, longest: 0, slowT: 0 }); if (liv.fly) liv.fly.visible = false; if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; }
+  livPrepare(); Object.assign(liv, { state: 'off', order: null, clock: LIV.SHIFT, started: false, last: false, over: false, earned: 0, n: 0, streak: 0, hold: 0, t: 0, dmg: 0, hasSafe: false, lastFrom: null, sig: '', shot: null, again: null, track: null, againOn: false, fireWas: true, longest: 0, slowT: 0 }); if (liv.fly) liv.fly.visible = false; if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; }
   livZone(null); if (liv.pkg) liv.pkg.visible = false; world.gateGroup.visible = !livOn() && !freeRoam(); liv.best = livRecords()[livRecKey()] || 0;
   if (livOn()) livNewOrder();
 }
@@ -5308,7 +5311,8 @@ function livDeliver(far) {
   if (far) {                                                                       // through the column: the full show
     if (liv.zone) { if (liv.ghost) { disposeTree(liv.ghost); scene.remove(liv.ghost); } liv.ghost = liv.zone; liv.zone = null; liv.ghostT = 1; liv.ghost.userData.sign.visible = false; liv.ghost.userData.fill.scale.setScalar(1); }      // the column stays a moment and flares
     const c = new V3(z.x, z.y + 0.5, z.z), isRec = far > liv.longest + 0.5; liv.longest = Math.max(liv.longest, far);
-    showBanner(far >= 50 ? livPick(LIV_MOTS.loin) : far >= 30 ? livPick(LIV_MOTS.panier) : livPick(LIV_MOTS.court), `+ ${eur(total)} · lancer de ${Math.round(far)} m${isRec && liv.n > 1 ? ' (record du service)' : ''} · bonus ${eur(bonus)}${f.express ? ' · express' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}`, 3, 'good');
+    const seen = far >= 50 && liv.track && liv.track.length >= 12; if (seen) liv.again = { pts: liv.track, to: { x: z.x, y: z.y, z: z.z }, until: performance.now() + 12000, cam: null }; liv.track = null;
+    showBanner(far >= 50 ? livPick(LIV_MOTS.loin) : far >= 30 ? livPick(LIV_MOTS.panier) : livPick(LIV_MOTS.court), `+ ${eur(total)} · lancer de ${Math.round(far)} m${isRec && liv.n > 1 ? ' (record du service)' : ''} · bonus ${eur(bonus)}${f.express ? ' · express' : ''}${liv.streak > 1 ? ` · série ×${liv.streak}` : ''}${seen ? ' · V : revoir' : ''}`, 3, 'good');
     burst(fxSpark, c, 90, { speed: 4.2, life: 1.1, size: [0.05, 0.012], c0: [2.2, 1.7, 0.5], c1: [0.4, 1.4, 0.6], drag: 1.6, up: 2.2 }); for (const hgt of [5, 9, 13]) burst(fxSpark, new V3(z.x, z.y + hgt / S, z.z), 50, { speed: 3.4, life: 1.5, size: [0.07, 0.015], c0: [0.7, 2.4, 1.1], c1: [1.8, 1.5, 0.3], drag: 1.1, up: 2.0 });
     burst(fxSpark, new V3(z.x, z.y + 2.5, z.z), 60, { speed: 2.6, life: 1.4, size: [0.04, 0.01], c0: [0.6, 2.2, 1.0], c1: [1.6, 1.4, 0.3], drag: 1.2, up: 3.2 });
     boomLight(c, 7, 3.5); thud(0.35, 0.3, 160, 'lowpass'); [784, 988, 1175, 1568, 1976, 2349].forEach((fr, i) => blip(fr, 0.13, 'triangle', 0.15, 0, i * 0.055)); blip(3136, 0.5, 'sine', 0.09, 0, 0.36); blip(1568, 0.6, 'sine', 0.08, 0, 0.36); drone.shake = Math.max(drone.shake, 0.12);
@@ -5328,7 +5332,7 @@ function livThrow() {
     const c = newCanvas(64), x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,214,150,1)'); gr.addColorStop(0.35, 'rgba(255,140,40,0.55)'); gr.addColorStop(1, 'rgba(255,110,20,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: toTex(c, true, false), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); glow.scale.set(0.5, 0.5, 1); glow.userData.noAO = true; liv.fly.add(glow); scene.add(liv.fly);
   }
-  liv.fireHeld = true; liv.fly.visible = true; liv.fly.position.copy(p); liv.shot = { p, v: dir.clone().multiplyScalar(LIV.THROW).addScaledVector(drone.vel, 0.6), t: 0, from: p.clone(), trail: 0 }; livPackage(false);
+  liv.fireHeld = true; liv.fly.visible = true; liv.fly.position.copy(p); liv.shot = { p, v: dir.clone().multiplyScalar(LIV.THROW).addScaledVector(drone.vel, 0.6), t: 0, from: p.clone(), trail: 0 }; livPackage(false); liv.track = []; livTrack(p);
   drone.vel.addScaledVector(dir, isCar() ? -0.12 : -0.38); drone.shake = Math.max(drone.shake, 0.3);                                   // the kick of the launch
   burst(fxSpark, p, 18, { speed: 3.2, life: 0.22, size: [0.05, 0.012], c0: [2.2, 1.5, 0.6], c1: [1, 0.35, 0.05], drag: 7, spread: 0.35 }, dir); burst(fxSmoke, p, 7, { speed: 0.8, life: 0.7, size: [0.04, 0.14], c0: [0.85, 0.82, 0.78], drag: 3, alpha: 0.45, spread: 0.6 }, dir); boomLight(p, 2.4, 2.2);
   thud(0.4, 0.13, 240, 'lowpass'); blip(190, 0.09, 'square', 0.1, -90); blip(1500, 1.1, 'sine', 0.05, -1000); thud(0.14, 0.3, 2400, 'highpass');       // thump, pop, and the whistle of the bag going away
@@ -5338,8 +5342,29 @@ function livLost() {
   liv.shot = null; if (liv.fly) liv.fly.visible = false; liv.streak = 0; showBanner('Raté !', 'colis perdu, commande annulée', 2.2, 'bad'); blip(300, 0.3, 'sawtooth', 0.12, -120);
   if (liv.last || liv.clock <= 0) { livEnd(); return; } livNewOrder(true);
 }
+/* ---- a long throw, seen again. The path of the bag is kept with the clock of the flight recorder; after a throw of 50 m or more, V (or
+   the button « Revoir ») pauses the service and plays the last seconds again, the camera standing by the customer's door to watch the bag
+   come in. Échap comes back to the pause menu, and « Reprendre » to the service where it was. */
+function livTrack(p) { const T = liv.track; if (T && rec.on && (!T.length || rec.t - T[T.length - 4] >= 0.03)) T.push(rec.t, p.x, p.y, p.z); }
+function livAgain() {
+  const A = liv.again; if (!A || game.state !== 'play' || !hasReplay()) return;
+  openMenu('pause'); startReplay(); if (game.state !== 'replay') return; liv.againOn = true; A.cam = null; seekReplay(Math.max(0, A.pts[0] - 3.5), true);
+}
+/* per frame of that replay: the bag back on its path; true while the camera by the door has the shot */
+function livReplayCam() {
+  const A = liv.again; if (!A || !liv.againOn || !liv.fly) return false; const P = A.pts, n = P.length / 4, t = rp.t, t1 = P[(n - 1) * 4], z = A.to, S = city.col.S;
+  if (t < P[0] || t > t1) liv.fly.visible = false;
+  else { let i = 0; while (i < n - 2 && P[(i + 1) * 4] < t) i++; const a = i * 4, b = a + 4, k = clamp((t - P[a]) / Math.max(1e-3, P[b] - P[a]), 0, 1); liv.fly.visible = true; liv.fly.position.set(lerp(P[a + 1], P[b + 1], k), lerp(P[a + 2], P[b + 2], k), lerp(P[a + 3], P[b + 3], k)); liv.flyBag.rotation.x = t * 11; liv.flyBag.rotation.z = t * 7; }
+  if (t < P[0] - 1.2 || t > t1 + 1.6) return false;
+  if (!A.cam) { const fx = z.x - P[1], fz = z.z - P[3], L = Math.hypot(fx, fz) || 1, ux = fx / L, uz = fz / L; A.cam = new V3();                 // a little past the column and off to one side; straight above it when walls are in the way
+    const m = (n >> 1) * 4, sees = (i) => { for (let k = 1; k < 16; k++) { const f = k / 16; if (pointBlocked(lerp(A.cam.x, P[i + 1], f), lerp(A.cam.y, P[i + 2], f), lerp(A.cam.z, P[i + 3], f))) return false; } return true; };      // from where the bag is seen at mid-flight and as it comes in
+    for (const [back, side, up] of [[5, 6, 4], [5, -6, 4], [-4, 7, 6], [6, 8, 14], [6, -8, 14], [-6, 0, 24], [0, 0, 40]]) { A.cam.set(z.x + (ux * back - uz * side) / S, z.y + up / S, z.z + (uz * back + ux * side) / S); if (!pointBlocked(A.cam.x, A.cam.y, A.cam.z) && sees(m) && sees((n - 2) * 4)) break; } }
+  rp.onboard = false; setFov(58); camera.position.copy(A.cam); camera.lookAt(liv.fly.visible ? liv.fly.position : t < P[0] ? drone.pos : liv.a.set(z.x, z.y + 1.5 / S, z.z)); return true;
+}
+$('btn-again').addEventListener('click', livAgain);
+function livReplayEnd() { if (!liv.againOn) return; liv.againOn = false; if (liv.fly && !liv.shot) liv.fly.visible = false; }
 function livFlight(h) {
-  const s = liv.shot, z = liv.order.to.zone, S = city.col.S; s.v.y -= LIV.GRAV * h; s.p.addScaledVector(s.v, h); s.t += h; liv.fly.position.copy(s.p); liv.flyBag.rotation.x += 11 * h; liv.flyBag.rotation.z += 7 * h;
+  const s = liv.shot, z = liv.order.to.zone, S = city.col.S; s.v.y -= LIV.GRAV * h; s.p.addScaledVector(s.v, h); s.t += h; liv.fly.position.copy(s.p); liv.flyBag.rotation.x += 11 * h; liv.flyBag.rotation.z += 7 * h; livTrack(s.p);
   if ((s.trail -= h) <= 0) { s.trail = 0.012; burst(fxSpark, s.p, 2, { speed: 0.25, life: 0.55, size: [0.045, 0.006], c0: [2.0, 1.25, 0.4], c1: [0.9, 0.2, 0.02], drag: 3, jitter: 0.02 }); }     // a ribbon of sparks behind it
   const dh = Math.hypot(s.p.x - z.x, s.p.z - z.z) * S, up = (s.p.y - z.y) * S;
   if (dh < LIV.RZ && up > -1.5 && up < 46) { const far = Math.hypot(s.from.x - z.x, s.from.z - z.z) * S; liv.shot = null; liv.fly.visible = false; liv.slowT = 0.32; livDeliver(Math.max(1, far)); return; }
@@ -5367,7 +5392,9 @@ function livArc() {
 function updateDeliveryHud(dt) {
   if (liv.ghost) { liv.ghostT -= dt * 0.8; const k = Math.max(0, liv.ghostT), U = liv.ghost.userData, e = 1 - k; U.beam.material.opacity = 0.75 * k; U.beam.scale.set(1 + 1.8 * e, 1 + 0.4 * e, 1 + 1.8 * e); U.ring.scale.set(1 + 3 * e, 1, 1 + 3 * e); U.ring.material.opacity = k; U.fill.material.opacity = 0.7 * k; if (k <= 0) { disposeTree(liv.ghost); scene.remove(liv.ghost); liv.ghost = null; } }
   if (liv.slowT > 0) liv.slowT -= dt;
-  livArc(); const el = $('liv'), on = livOn() && game.state === 'play'; if (el.hidden === on) el.hidden = !on; if (!on) return;
+  livArc(); const el = $('liv'), on = livOn() && game.state === 'play'; if (el.hidden === on) el.hidden = !on;
+  { const b = $('btn-again'), show = on && !!liv.again && performance.now() < liv.again.until; if (b.hidden === show) b.hidden = !show; }
+  if (!on) return;
   if (liv.zone) { const U = liv.zone.userData, t = performance.now() * 0.001, k = 1 + 0.06 * Math.sin(t * 4); U.ring.scale.set(k, 1, k); U.beam.material.opacity = 0.13 + 0.05 * Math.sin(t * 2.3); const dc = camera.position.distanceTo(liv.zone.position), s = clamp(dc / 14, 1, 7) / city.col.S; U.sign.scale.set(11 * s, 2.75 * s, 1); U.sign.position.y = (7 + 2.5 * clamp(dc / 14, 1, 7)) / city.col.S; }
   const o = liv.order, S = city.col.S; let step = '', name = '', sub = '', fill = 0, tone = '';
   if (liv.over) { step = 'Service terminé'; name = eur(liv.earned); sub = 'K : nouveau service'; }
@@ -6631,7 +6658,7 @@ function updateTrafic(dt) {
    the link. A gate is x.y.z.heading, in tenths of a game unit and whole degrees; the first letter says air (a) or ground (s, the scooter). */
 const CIRC = { MIN: 2, MAX: 12, R_AIR: 0.5, R_SOL: 0.45, BACK: 5, LEVELS: ['marseille', 'bb', 'global'] };
 const circ = { mine: { sol: false, gates: [] }, recu: null, cur: null, course: null, keep: null, group: new THREE.Group() };
-scene.add(circ.group); GAME_KEYS.add('KeyX'); GAME_KEYS.add('Backspace');
+scene.add(circ.group); GAME_KEYS.add('KeyX'); GAME_KEYS.add('Backspace'); GAME_KEYS.add('KeyV');
 const circOk = () => departOk() && CIRC.LEVELS.includes(world.cityId);
 const circIsOn = () => !!circ.course && world.courses === circ.course;
 const circEnc = (c) => (c.sol ? 's' : 'a') + c.gates.map((g) => [g[0] * 10, g[1] * 10, g[2] * 10, g[3] / DEG].map((v) => Math.round(v) || 0).join('.')).join('_');

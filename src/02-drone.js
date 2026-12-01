@@ -37,6 +37,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyL' && world.city && game.state === 'play') nextAmbiance(true);
   else if (e.code === 'KeyK' && game.state === 'play' && livOn()) { livReset(); toast('Nouveau service : cinq minutes'); }
   else if (e.code === 'KeyX') circDrop();
+  else if (e.code === 'KeyV' && game.state === 'play') livAgain();
   else if (e.code === 'Backspace' && game.state === 'play' && freeRoam()) circUndo();
   else if (e.code === 'KeyR' && game.state === 'play') respawnDrone(true);
   else if (e.code === 'Escape' || e.code === 'KeyP') { if (game.state === 'play') openMenu('pause'); else if (game.state === 'paused') resumeGame(); }

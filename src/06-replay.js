@@ -63,7 +63,7 @@ function startReplay() {
   game.state = 'replay'; unlockMouse(); $('menu').hidden = true; $('osd').hidden = true; $('touch').hidden = true; touchRelease(); $('replay').hidden = false; initAudio();
   $('rp-play').textContent = 'Pause'; $('rp-speed').textContent = 'Vitesse 1×';
 }
-function stopReplay() { rp.onboard = false; $('replay').hidden = true; restoreLive(rp.live); openMenu(rp.from); }
+function stopReplay() { livReplayEnd(); rp.onboard = false; $('replay').hidden = true; restoreLive(rp.live); openMenu(rp.from); }
 function seekReplay(t, fade) {
   rp.t = clamp(t, 0, rp.dur); rp.shot = null; rp.slow = 1; rp.lastNext = -1; rp.lastDog = -1; rp.crashT = -9; rp.wasCrash = false; if (fade) fx.fade = 0;
   rp.evI = rec.events.findIndex((e) => e[0] >= rp.t); if (rp.evI < 0) rp.evI = rec.events.length;
@@ -203,6 +203,7 @@ function directReplay(dt) {
   if (cut) pickShot();
 }
 function replayCamera(dt) {
+  if (livReplayCam()) return;                                                          // a long throw seen again: the camera by the customer's door
   const s = rp.shot; if (!s) return; const P = drone.pos, V = drone.vel, now = performance.now() * 0.001, tl = rp.t - s.t0;
   rp.onboard = s.kind === 'onboard';
   if (rp.onboard) {
