@@ -116,6 +116,7 @@ function circUi() {
   show('circ-run', n >= CIRC.MIN); show('circ-share', n >= CIRC.MIN); show('circ-undo', n); show('circ-clear', n); show('circ-off', on);
   $('circ-run').setAttribute('aria-pressed', String(on && circ.cur === m));
   show('circ-lib', pro.on); if (pro.on) { const L = circLib(), s = $('circ-list'), was = s.value; s.textContent = ''; for (const c of L) { const o = document.createElement('option'); o.value = c.n; o.textContent = `${c.n} · ${(circDec(c.c, 1) || { gates: [] }).gates.length} portes`; s.append(o); } if (L.some((c) => c.n === was)) s.value = was; show('circ-list', L.length); show('circ-load', L.length); show('circ-del', L.length); show('circ-keep', n >= CIRC.MIN); show('circ-name', n >= CIRC.MIN); }
+  iaUi();
 }
 /* Pilote Pro: as many circuits as one likes, kept by name for each level */
 function circLib() { try { const L = JSON.parse(store.get(circStoreKey('s-')) || '[]'); return Array.isArray(L) ? L.filter((c) => c && typeof c.n === 'string' && circDec(c.c, 1)) : []; } catch { return []; } }

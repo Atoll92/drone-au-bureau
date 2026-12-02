@@ -57,6 +57,7 @@ button:focus-visible,label:focus-within{outline:2px solid var(--gate);outline-of
 .ptr.dog i{border-bottom-color:var(--bad)}
 .ptr.dog span{color:var(--bad)}
 #pips{display:flex;gap:4px;margin-top:7px}
+#osd-ia{margin-bottom:4px}#osd-ia i{font-style:normal;margin-left:5px;text-shadow:0 0 6px currentColor}
 #pips i{width:16px;height:5px;background:rgba(243,239,228,.28);box-shadow:0 0 0 1px rgba(0,0,0,.8)}
 #pips i.done{background:var(--ok)}
 #pips i.next{background:var(--gate)}
