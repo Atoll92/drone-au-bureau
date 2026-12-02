@@ -1,3 +1,5 @@
+> **Ce dépôt est gelé depuis le 2 décembre 2026.** Le jeu continue dans [Atoll92/Tarpin-Haut](https://github.com/Atoll92/Tarpin-Haut) ; l'ancien site renvoie vers https://atoll92.github.io/Tarpin-Haut/ (les liens `?lieu=`, `?circuit=`… sont transmis).
+
 # Tarpin Haut
 
 *« Tarpin », à Marseille : très, beaucoup. Le jeu s'est d'abord appelé « Drone au bureau », d'où le nom du dépôt.*

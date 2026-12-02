@@ -1,3 +1,5 @@
+**FROZEN on 2 December 2026: the game lives in `Atoll92/Tarpin-Haut` (its CLAUDE.md carries these notes on). Do not commit here; `index.html` and `play.html` only send visitors to https://atoll92.github.io/Tarpin-Haut/ with the query string.**
+
 # Tarpin Haut — handoff for a new session
 
 Browser game: fly a drone (or a small plane, or an electric scooter) over a 1:4 reconstruction of Marseille built from open data. Owner: Arthur (French; writes French and English; the game's interface is in French). The repo is still named `drone-au-bureau` (the game's first name); the public site is GitHub Pages.
